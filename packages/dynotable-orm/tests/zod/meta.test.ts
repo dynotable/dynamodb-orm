@@ -42,6 +42,27 @@ describe('getDynamoMeta', () => {
 
 // z.compile() (Zod 4.5+) returns a new schema instance that shares the def. Field marks live in the def, so they
 // survive; a mark kept per instance would silently drop the keys and the Date storage.
+describe('a mark on a field with a default function', () => {
+  it('calls the function for each item', async () => {
+    let n = 0;
+    const next = () => `id-${++n}`;
+    const schema = z.object({
+      id: index(rangeKey(hashKey(z.string().default(next)))),
+      at: storage(
+        z.date().default(() => new Date(Date.UTC(2001, 0, ++n))),
+        'seconds'
+      )
+    });
+    expect([schema.parse({}).id, schema.parse({}).id]).toStrictEqual(['id-1', 'id-3']);
+    const M = model('MarkDefault', schema);
+    const requests = [
+      await M.create({}, {return: 'request'}),
+      await M.create({}, {return: 'request'})
+    ];
+    expect(requests.map((r) => r.Item?.id)).toStrictEqual([{S: 'id-5'}, {S: 'id-7'}]);
+  });
+});
+
 describe('a schema from z.compile()', () => {
   const schema = z.compile(
     z.object({
