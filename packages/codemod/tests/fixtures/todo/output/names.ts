@@ -9,19 +9,19 @@ export async function reassigned(data: {id: string}) {
   let M = OrderModel;
   const item = new M(data);
   M = createOrderModel();
-  // TODO(dynotable-orm-codemod): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) or await M.<method>(...) typed as M's item, of the same function, with M a const or an import, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
+  // TODO(dynotable-orm-codemod): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
   await item.save();
 }
 export async function shadowed(data: {id: string}) {
   const item = new OrderModel(data);
   {
     const OrderModel = createOrderModel();
-    // TODO(dynotable-orm-codemod): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) or await M.<method>(...) typed as M's item, of the same function, with M a const or an import, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
+    // TODO(dynotable-orm-codemod): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
     await item.save();
     return OrderModel;
   }
 }
-// TODO(dynotable-orm-codemod): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) or await M.<method>(...) typed as M's item, of the same function, with M a const or an import, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
+// TODO(dynotable-orm-codemod): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
 export const fromParameter = (M: typeof OrderModel, data: {id: string}) => new M(data).save();
 
 // Both generated options names are fooOptions.
@@ -43,5 +43,5 @@ export const taken = [isConditionalCheckFailed, ormIsConditionalCheckFailed];
 export const failed = (e: unknown) => e instanceof ConditionalCheckFailedException;
 
 // An imported let: its module may assign another model before save() runs.
-// TODO(dynotable-orm-codemod): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) or await M.<method>(...) typed as M's item, of the same function, with M a const or an import, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
+// TODO(dynotable-orm-codemod): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
 export const fromLetExport = (data: {id: string}) => new ReplaceableOrderModel(data).save();

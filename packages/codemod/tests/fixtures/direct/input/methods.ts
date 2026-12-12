@@ -67,9 +67,8 @@ function countOrders() {
 
 export const openOrders = () => ShopOrderModel.openOrders();
 
-// Typed as this model's item: save() writes it back to this model.
 export async function closeLatest(id: string) {
   const order: Order = await ShopOrderModel.latest(id);
   order.status = 'closed';
-  await order.save();
+  return order;
 }

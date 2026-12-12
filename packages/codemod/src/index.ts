@@ -5,7 +5,7 @@ import {Context, type Todo} from './transforms/context.js';
 import {transformErrors} from './transforms/errors.js';
 import {finishImports, transformImports} from './transforms/imports.js';
 import {transformModels} from './transforms/model.js';
-import {transformSchemas} from './transforms/schema.js';
+import {planSchemas} from './transforms/schema.js';
 
 export type {SdkImport} from './report.js';
 export type {Todo} from './transforms/context.js';
@@ -45,8 +45,9 @@ export async function migrate(options: MigrateOptions): Promise<MigrateResult> {
   for (const file of project.getSourceFiles()) {
     if (file.isDeclarationFile() || file.isInNodeModules()) continue;
     const ctx = new Context(file, {sources, target, zod: options.zod});
+    const applySchemas = planSchemas(ctx);
     transformModels(ctx);
-    transformSchemas(ctx);
+    applySchemas();
     transformErrors(ctx);
     transformImports(ctx);
     finishImports(ctx);

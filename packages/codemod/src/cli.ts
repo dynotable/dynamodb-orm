@@ -2,7 +2,7 @@ import {relative} from 'node:path';
 import {parseConfig} from './config.js';
 import {migrate} from './index.js';
 
-/** Runs the codemod and returns the exit code: 1 when a TODO was left, 2 on a bad command line. */
+/** Runs the codemod and returns the exit code: 1 when a TODO was left, 2 on a bad command line. `bin.ts` exits 3 when it throws. */
 export async function main(
   argv: readonly string[],
   log: (line: string) => void = console.log

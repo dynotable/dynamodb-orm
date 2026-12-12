@@ -2,6 +2,22 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
+## dynotable-orm-codemod 0.1.2
+
+- A rewrite the codemod cannot prove safe gets a `TODO(dynotable-orm-codemod)` comment, not a rewrite to a
+  guessed table. `x.delete()`, `x.withDefaults()`, `spyOn(x, 'save')` and `x.save()` need a proven model (an
+  import, or a const set to one or to a `model(…)` call this run converts, that the file does not change) and a
+  proven item (`new M(…)`, `M.get(…)`, or an element or a `for…of` variable of a batch read, query or scan).
+  `save()` proves its table only through `new M(…)` and `await M.get(…)`.
+- `x.toJSON()` and `x?.toJSON()` on an item that a model read are converted also when a wrapper's item type
+  declares its own `toJSON` (a read with `attributes` in a shared model factory). Before, the call stayed and
+  `tsc` refused the output. A destructured field of a read (`const {createdAt} = await M.get(k)`) is not an item,
+  so its `toJSON()` stays.
+- Removals that touch now merge, instead of throwing `overlapping edits`. A schema declared in a `for` head, a
+  catch variable and two consts that name each other get a TODO, instead of stopping the run.
+- The bin exits 3 when the run throws (for example on a missing tsconfig), so a crash differs from exit 1 (a TODO
+  is left).
+
 ## 0.2.2
 
 ### dynotable-orm

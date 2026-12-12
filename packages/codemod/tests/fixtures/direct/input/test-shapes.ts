@@ -50,17 +50,11 @@ export function removed(update: Partial<Order>) {
 
 export const tableNames = (models: (typeof OrderModel)[]) => models.map((model) => model.table().name);
 
-const Wrapped = Object.assign(OrderModel, {
-  safeGet: (key: {id: string}) => OrderModel.get(key) as Promise<Order & {note?: string}>
-});
-
 export async function items(id: string) {
   const order = await OrderModel.get({id});
   await order?.delete();
   const made = new OrderModel({id, status: 'open', total: 0});
   await made.delete();
-  const wrapped = await Wrapped.safeGet({id});
-  await wrapped.save();
 }
 
 export const spied = () => dynamoose.transaction;

@@ -20,7 +20,12 @@ const runs = {
 } as const;
 
 const SAVE =
-  "save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) or await M.<method>(...) typed as M's item, of the same function, with M a const or an import, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read";
+  'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read';
+const PROVEN =
+  'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call this run converts, and M not changed in this file';
+const DELETE = `delete(): only x.delete() on ${PROVEN}, is converted, to M.delete(x)`;
+const DEFAULTS = `withDefaults(): only x.withDefaults() on ${PROVEN}, is converted, to M.withDefaults(x)`;
+const SPY = `spyOn(x, 'save'): only a spy on ${PROVEN}, is converted, to spyOn(M, 'create')`;
 const CALLBACK = (name: string) =>
   `methods.set('${name}'): the last parameter is a callback, which dynamoose passes when the caller gives none and a dynotable-orm method never gets: return a Promise instead, then run again`;
 const BATCH = (name: string) =>
@@ -250,6 +255,166 @@ describe('unknown shapes', () => {
     expect(
       lines.filter((l) => l.includes('unknown.ts:8 unknown dynamoose use: dynamoose.logger'))
     ).toHaveLength(1);
+  });
+});
+
+// Each shape here gets a TODO: a rewrite would name a model the codemod cannot prove. Each file is checked on its
+// own, so a regression in one shape cannot hide another.
+describe('shapes that prove no table', () => {
+  const todos: Record<string, [number, string][]> = {
+    // A model this file changes after its declaration: a member write, an element write, a compound assignment,
+    // delete, Object.assign on an import, Object.defineProperty on an import read through its namespace,
+    // Object.defineProperties, Object.setPrototypeOf, and a write through an alias.
+    'changed.ts': [
+      [14, SAVE],
+      [15, DELETE],
+      [22, DELETE],
+      [29, DELETE],
+      [36, DELETE],
+      [42, DELETE],
+      [49, DELETE],
+      [56, DELETE],
+      [63, DELETE],
+      [72, DELETE]
+    ],
+    // A model bound in a loop: a loop variable, an element of a list, a model() call in the loop body.
+    'loops.ts': [
+      // Test shapes are marked first.
+      [23, SPY],
+      [43, SPY],
+      [13, DELETE],
+      [22, DELETE],
+      [31, DELETE],
+      [41, DELETE],
+      [42, DEFAULTS],
+      [53, DELETE]
+    ],
+    'reads.ts': [
+      // A model whose get reads another table: Object.assign, and a function's result.
+      [10, SAVE],
+      [12, DELETE],
+      [21, SAVE],
+      [23, DELETE],
+      // A local binding named undefined.
+      [31, DELETE],
+      // A field of an item: an object pattern, a nested pattern, a list cast to an item, an item cast to a list, an
+      // element access, a member.
+      [37, DELETE],
+      [38, DEFAULTS],
+      [42, DELETE],
+      [47, DELETE],
+      [53, DELETE],
+      [54, DELETE],
+      [60, DELETE],
+      [66, DELETE],
+      [67, DELETE],
+      [68, DELETE],
+      [73, DELETE]
+    ],
+    'tables.ts': [
+      // A spy on a helper's item; a spy where another binding has the model's name.
+      [96, SPY],
+      [
+        116,
+        "spyOn(…, 'save'): the model is not a const or an import, or another binding has its name here: spy on M.create"
+      ],
+      // A prototype spy on a function's result.
+      [
+        126,
+        "spyOn(M.prototype, 'save'): only a model that is an import, or a const set to one or to a dynamoose model(…) call this run converts, and not changed in this file, is converted, to spyOn(M, 'create')"
+      ],
+      // A write the codemod does not trace: destructuring, a shorthand property, a loop head, a pattern default, a
+      // second var declaration, a compound assignment, a write in another function.
+      [13, DELETE],
+      [19, DELETE],
+      [25, DELETE],
+      [31, DELETE],
+      [38, DELETE],
+      [44, DELETE],
+      [51, DELETE],
+      [61, DELETE],
+      // Two models with the same name, the inner one shadowing the outer one.
+      [71, DELETE],
+      // A pattern default of another model.
+      [76, DELETE],
+      // A helper's read typed as the model's item.
+      [86, SAVE],
+      [88, SAVE],
+      [90, DELETE],
+      // A model declared in a block the item outlives; a model whose name another binding has at the call.
+      [106, DELETE],
+      [113, DELETE],
+      [114, SAVE],
+      [115, DEFAULTS],
+      // The save() of an item of a function's result.
+      [127, SAVE]
+    ]
+  };
+  let first: Awaited<ReturnType<typeof migrate>>;
+  beforeAll(async () => {
+    first = await migrate({tsconfig: tsconfig('unproven', 'input'), dryRun: true});
+  });
+
+  it.each(Object.keys(todos))('%s gets a TODO for each shape, and no rewrite', (file) => {
+    expect(byName(first.changed)[file]).toBe(expected('unproven')[file]);
+    expect(
+      first.todos.filter((t) => t.file.endsWith(`/${file}`)).map((t) => [t.line, t.message])
+    ).toEqual(todos[file]);
+  });
+
+  it('a second run changes nothing', async () => {
+    expect(Object.keys(byName(first.changed)).sort()).toEqual(Object.keys(todos));
+    const second = await migrate({tsconfig: tsconfig('unproven', 'output'), dryRun: true});
+    expect(second.changed).toEqual([]);
+  });
+});
+
+// Each of these runs stopped with an error. Each has its own fixture, so one crash cannot hide another.
+describe.each([
+  // Two removals that touch: the import's line break and the table() call after it.
+  ['removals', []],
+  // A catch clause's variable, which has no declaration list.
+  [
+    'catch-clause',
+    [
+      [8, DELETE],
+      [9, SAVE]
+    ]
+  ],
+  // Two typed consts that name each other.
+  ['alias-cycle', [[8, DELETE]]],
+  // A schema in a for statement's head has no statement for its options. The model() of such a schema stays a
+  // dynamoose model, so its items' save, delete, withDefaults and spies are not rewritten.
+  [
+    'schema-loop',
+    [
+      [19, SPY],
+      [
+        20,
+        "spyOn(M.prototype, 'withDefaults'): only a model that is an import, or a const set to one or to a dynamoose model(…) call this run converts, and not changed in this file, is converted, to spyOn(M, 'withDefaults')"
+      ],
+      [16, DEFAULTS],
+      [17, DELETE],
+      [18, SAVE],
+      [
+        14,
+        'model(): a schema declared in a for statement does not convert: declare it in a const statement'
+      ],
+      [
+        6,
+        'new Schema(): a schema declared in a for statement does not convert: declare it in a const statement'
+      ],
+      [
+        13,
+        'new Schema(): a schema declared in a for statement does not convert: declare it in a const statement'
+      ]
+    ]
+  ]
+] as const)('fixture %s', (name, todos) => {
+  it('completes with its output', async () => {
+    const result = await migrate({tsconfig: tsconfig(name, 'input'), dryRun: true});
+    expect(byName(result.changed)).toEqual(expected(name));
+    expect(result.todos.map((t) => [t.line, t.message])).toEqual(todos);
   });
 });
 

@@ -50,17 +50,11 @@ export function removed(update: Partial<Order>) {
 
 export const tableNames = (models: (typeof OrderModel)[]) => models.map((model) => model.tableName);
 
-const Wrapped = Object.assign(OrderModel, {
-  safeGet: (key: {id: string}) => OrderModel.get(key) as Promise<Order & {note?: string}>
-});
-
 export async function items(id: string) {
   const order = await OrderModel.get({id});
   await (order == null ? undefined : OrderModel.delete(order));
   const made = new OrderModel({id, status: 'open', total: 0});
   await OrderModel.delete(made);
-  const wrapped = await Wrapped.safeGet({id});
-  await Wrapped.create(wrapped, {overwrite: true, keepCreatedAt: true});
 }
 
 export const spied = () => orm.transaction;
