@@ -2,6 +2,15 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
+## 0.2.1
+
+### dynotable-orm
+
+- `update(key, changes)` and `UpdateInputOf` no longer take a key attribute as a change, in a plain field,
+  `$SET`, `$REMOVE`, `$ADD` or `$DELETE`. `UpdateItem` cannot change a key, so DynamoDB rejected such an update
+  at runtime; now it does not compile. Types only: the runtime is unchanged. The one-object form
+  `update({...key, ...changes})` still takes the key.
+
 ## 0.2.0
 
 ### dynotable-orm

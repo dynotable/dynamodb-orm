@@ -51,7 +51,7 @@ type Attribute<T extends Types> = keyof T['item'] & string;
 type Key<T extends Types> = KeyInputOf<{readonly '~types'?: T}>;
 type KeyObject<T extends Types> = Exclude<Key<T>, string | number | bigint | Uint8Array>;
 // A `$SET` value and an appended element are parsed too, so they take the schema's input.
-type Changes<T extends Types> = UpdateInput<T['input']>;
+type Changes<T extends Types> = UpdateInput<T['input'], T['hash'] | T['range']>;
 type Init<T extends Types> = ConditionObject<T['item']> | RawCondition | Condition<T['item'], any>;
 type KeyOptions = ConditionFailureOptions & {condition?: ConditionInput; rawKey?: boolean};
 

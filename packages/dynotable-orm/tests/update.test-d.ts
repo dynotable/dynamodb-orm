@@ -136,6 +136,17 @@ describe('update()', () => {
     void M.update('a', {name: 'x'}, {returnValues: 'ALL'});
   });
 
+  it('takes no key attribute as a change, since UpdateItem rejects it', () => {
+    // @ts-expect-error the hash key is not a change
+    void M.update('a', {id: 'b'});
+    // @ts-expect-error the range key is not a change, in $SET either
+    void Composite.update({id: 'a', count: 1}, {$SET: {count: 2}});
+    // @ts-expect-error a key attribute cannot be removed
+    void Composite.update({id: 'a', count: 1}, {$REMOVE: ['count']});
+    // @ts-expect-error a number range key is no $ADD target
+    void Composite.update({id: 'a', count: 1}, {$ADD: {count: 1}});
+  });
+
   it('takes the key and the changes in one object', async () => {
     expectTypeOf(
       await Composite.update({id: 'a', count: 1, name: 'x', $ADD: {tags: ['t']}})

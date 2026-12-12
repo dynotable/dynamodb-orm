@@ -155,9 +155,12 @@ export type CreateInputOf<M extends AnyModel> = Partial<TypesOf<M>['input']>;
 /**
  * The changes `update` takes, as `UpdateInputOf<typeof M>`. Each top-level field is an implicit `$SET` with its
  * input type. `$SET`, `$REMOVE`, `$ADD` and `$DELETE` take paths and values typed by the schema. `$ADD` takes only
- * a number, a Set or a list path.
+ * a number, a Set or a list path. The key attributes are in none of them: `UpdateItem` cannot change a key.
  */
-export type UpdateInputOf<M extends AnyModel> = UpdateInput<TypesOf<M>['input']>;
+export type UpdateInputOf<M extends AnyModel> = UpdateInput<
+  TypesOf<M>['input'],
+  TypesOf<M>['hash'] | TypesOf<M>['range']
+>;
 
 export type IsAny<T> = 0 extends 1 & T ? true : false;
 // Values an update path does not go below. Lists are gone through, unlike a DatePath's leaves.
@@ -190,23 +193,29 @@ type Addable<V> =
         ? readonly E[]
         : never;
 
+/** The paths an update may change: every path except the key attributes `K`, which `UpdateItem` cannot change. */
+type ChangeEntry<T, K> = Exclude<PathEntry<T>, [K, unknown]>;
 /** An attribute name or a path below it: `a.b`, `list[0]`, `list[0].c`. */
-type UpdatePath<T> = PathEntry<T>[0];
+type UpdatePath<T, K> = ChangeEntry<T, K>[0];
 /** Each path takes its own value type, or `ifNotExists(value)`. `undefined` removes the attribute. */
-type SetInput<T> = {[E in PathEntry<T> as E[0]]?: E[1] | IfNotExists<E[1]>};
+type SetInput<T, K> = {[E in ChangeEntry<T, K> as E[0]]?: E[1] | IfNotExists<E[1]>};
 
-/** Plain fields are an implicit `$SET`. */
-export type UpdateInput<T> =
+/** Plain fields are an implicit `$SET`. `K` names the key attributes, which no operator takes. */
+export type UpdateInput<T, K extends string = never> =
   IsAny<T> extends true
     ? Record<string, any>
-    : SetInput<T> & {
-        $SET?: SetInput<T>;
-        $REMOVE?: readonly UpdatePath<T>[] | {[P in UpdatePath<T>]?: null};
+    : SetInput<T, K> & {
+        $SET?: SetInput<T, K>;
+        $REMOVE?: readonly UpdatePath<T, K>[] | {[P in UpdatePath<T, K>]?: null};
         $ADD?: {
-          [E in PathEntry<T> as [Addable<E[1]>] extends [never] ? never : E[0]]?: Addable<E[1]>;
+          [E in ChangeEntry<T, K> as [Addable<E[1]>] extends [never] ? never : E[0]]?: Addable<
+            E[1]
+          >;
         };
         $DELETE?: {
-          [E in PathEntry<T> as [Elements<E[1]>] extends [never] ? never : E[0]]?: Elements<E[1]>;
+          [E in ChangeEntry<T, K> as [Elements<E[1]>] extends [never] ? never : E[0]]?: Elements<
+            E[1]
+          >;
         };
       };
 
