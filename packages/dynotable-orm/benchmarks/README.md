@@ -1,7 +1,7 @@
 # Benchmarks
 
-`bench.ts` measures the CPU cost of a call. Every contender sends its requests to the same stub client, which
-returns canned responses and never leaves the process. So the numbers contain no network time.
+`bench.ts` measures the CPU cost of a call. All contenders use one in-process client stub that
+returns canned responses, so the measurements exclude network time.
 
 ## Running
 
@@ -42,13 +42,13 @@ own stored items.
 | `update-nested` | `Model.update(key, {$SET: {'a.b': value}})` (`order` only) | `UpdateItem`: the stored item |
 | `query`         | `Model.query(field).eq(value).exec()` on a global index    | `Query`: 100 stored items     |
 
-`smoke.test.ts` checks, before any timing means anything, that each write contender sends the literal
-request (`Item`, `UpdateExpression`, the maps), that each read contender returns the expected items, and
-that a run reports every schema × operation row for every contender.
+`smoke.test.ts` checks the write requests (`Item`, `UpdateExpression`, and the maps) against literal
+expected values, checks the items each read returns, and verifies that the report includes every
+contender for each schema and operation.
 
-`update-nested` has no `dynamoose` contender: dynamoose writes `{$SET: {'notification.status': value}}` as
-one top-level attribute named `notification.status`, not as a change to the nested field. That is
-different work, so it is not timed.
+The benchmark omits `dynamoose` from `update-nested` because that call does different work.
+Dynamoose writes `{$SET: {'notification.status': value}}` as one top-level attribute named
+`notification.status`. The library updates the nested field.
 
 ## Method
 
@@ -76,10 +76,10 @@ report only. A gated row passes when all three hold:
 - **no regression**: the lib's median ops/s is not more than 15% below the base's with p < 0.01 (one-sided
   Mann-Whitney U over the round samples).
 
-An interval that straddles a target is too noisy to call. A row that does not pass runs again (20 new
-rounds), and the gate fails when the re-run does not pass either. So a target never passes by default:
-`--gate --quick` (2 rounds, too few for an interval) always fails. `BENCH_SCALE_CURRENT=<factor>` multiplies
-the lib's samples, only so `gate.test.ts` can reach the failure path.
+An interval that straddles a target is inconclusive. The benchmark gives any row that fails to pass
+20 new rounds and fails the gate if the rerun still cannot pass. `--gate --quick` always fails because
+its 2 rounds give too few samples for an interval. `gate.test.ts` uses `BENCH_SCALE_CURRENT=<factor>`
+to multiply the lib's samples and exercise the failure path.
 
 ## Competitors (local only)
 
