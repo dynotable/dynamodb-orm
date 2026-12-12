@@ -10,3 +10,5 @@ export const nowUnix = (): number => Math.floor(Date.now() / 1000);
 export type WithDelete<M> = Omit<M, 'delete'> & Item & {delete(key: {id: string}): Promise<void>};
 // A wrapper's own item type: `save` is redeclared outside dynamoose.
 export type Saved<T> = Omit<T, 'save'> & {save(): Promise<Saved<T>>};
+// A wrapper's projected read: `toJSON` is redeclared outside dynamoose.
+export type Projected<T> = Omit<T, 'toJSON'> & {toJSON(): Partial<T>};

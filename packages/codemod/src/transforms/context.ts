@@ -7,8 +7,7 @@ import {
   SyntaxKind,
   ts,
   type VariableDeclaration,
-  VariableDeclarationKind,
-  type VariableDeclarationList
+  VariableDeclarationKind
 } from 'ts-morph';
 
 export const TODO = 'TODO(dynotable-orm-codemod): ';
@@ -57,6 +56,8 @@ export class Context {
   readonly drops = new Map<ImportDeclaration, Set<Node>>();
   /** Uses of a dynamoose binding another transform handled: `true` rewritten, `false` marked with a TODO. */
   readonly claimed = new Map<ts.Node, boolean>();
+  /** The dynamoose `model(…)` calls this run converts: only their models prove the table of an item. */
+  readonly convertedModels = new Set<ts.Node>();
   /** The file must import `z` from the Zod module. */
   zod = false;
   private readonly edits: Edit[] = [];
@@ -83,21 +84,29 @@ export class Context {
 
   /**
    * Removes a statement with its leading comments. At the file start it also takes the line break after it,
-   * which is the next statement's leading trivia: removals that overlap so become one.
+   * which is the next statement's leading trivia: removals that overlap or touch so become one.
    */
   remove(statement: Node): void {
     let start =
       statement.getFullStart() === 0 ? statement.getStart(true) : statement.getFullStart();
     let end = statement.getEnd();
-    for (const e of this.removals) {
-      if (e.start < end && start < e.end) {
-        start = Math.min(start, e.start);
-        end = Math.max(end, e.end);
-        this.removals.delete(e);
-        this.edits.splice(this.edits.indexOf(e), 1);
+    // A range ends with a line break only once it took the one after it.
+    for (let hasGrown = true; hasGrown;) {
+      hasGrown = false;
+      if (start === 0 && this.full[end] === '\n' && this.full[end - 1] !== '\n') {
+        end++;
+        hasGrown = true;
+      }
+      for (const e of this.removals) {
+        if (e.start < end && start < e.end) {
+          start = Math.min(start, e.start);
+          end = Math.max(end, e.end);
+          this.removals.delete(e);
+          this.edits.splice(this.edits.indexOf(e), 1);
+          hasGrown = true;
+        }
       }
     }
-    if (start === 0 && this.full[end] === '\n') end++;
     const edit: Edit = {start, end, text: () => ''};
     this.removals.add(edit);
     this.edits.push(edit);
@@ -263,6 +272,11 @@ export function unwrap(node: Node): Node {
   return node;
 }
 
-export const isConstDeclaration = (v: VariableDeclaration): boolean =>
-  (v.getParentOrThrow() as VariableDeclarationList).getDeclarationKind() ===
-  VariableDeclarationKind.Const;
+export const isConstDeclaration = (v: VariableDeclaration): boolean => {
+  const list = v.getParentOrThrow();
+  // A catch clause's variable has no declaration list.
+  return (
+    Node.isVariableDeclarationList(list) &&
+    list.getDeclarationKind() === VariableDeclarationKind.Const
+  );
+};
