@@ -18,6 +18,23 @@ All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded 
 - The bin exits 3 when the run throws (for example on a missing tsconfig), so a crash differs from exit 1 (a TODO
   is left).
 
+## 0.2.2
+
+### dynotable-orm
+
+- A mark (`hashKey`, `rangeKey`, `index`, `combine`, `storage`) after `.default(fn)` keeps `fn`: each item calls it.
+  Before, the mark called `fn` once, and every item got that one value.
+- Under `unknownKeys: 'dynamoose'`, the values of a `z.record` keep their undeclared keys at any depth, on a
+  whole-item write and on an update, whole or by path, as dynamoose's `key.**` does. Before, Zod stripped them.
+  Only a record whose key schema is a plain string, enum, literal or template literal with no overwrite check is
+  restored, and only when Zod returns every key it was given; a union of records is not. Nothing is put back below
+  a transform, an overwrite check, a pipe (a codec too) or a `.catch()`.
+- An update can remove one key of a `z.record` whose keys are optional (any key type but an enum or a literal),
+  also when its values are required lists or objects. A record keyed by an enum or a literal keeps each key
+  required.
+- An update refuses to remove the `createdAt` timestamp (D18): its default would stamp the update's time as the
+  creation time. dynamoose removes the attribute.
+
 ## 0.2.1
 
 ### dynotable-orm

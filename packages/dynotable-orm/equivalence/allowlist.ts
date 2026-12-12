@@ -32,6 +32,11 @@ const D4: Difference = {
     'D4: a nested $REMOVE (also a nested path or a list element set to undefined) removes the nested value. dynamoose 4.2.0 removes a top-level attribute named by the path, so nothing is removed.',
   ref: guide('Updates')
 };
+const D18: Difference = {
+  reason:
+    'D18: an update that removes the createdAt timestamp is refused. dynamoose 4.2.0 removes the attribute, and with a default on the field this lib would stamp the update time as the creation time.',
+  ref: guide('Updates')
+};
 const D5: Difference = {
   reason:
     'D5: a Date in a nested update is stored with the storage of its path. dynamoose 4.2.0 rejects the update ("Unsupported type passed", or a TypeError).',
@@ -105,7 +110,7 @@ export const differs = (
     checks.map((check) => ({case: name, step, check, ...d}))
   );
 
-export const differences = {D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D13, D14, D15};
+export const differences = {D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D13, D14, D15, D18};
 
 export const allowlist: AllowlistEntry[] = [
   ...differs(D2, 'dates', {create: WRITE}),
@@ -159,6 +164,15 @@ export const allowlist: AllowlistEntry[] = [
   }),
   ...differs(D4, 'update: nested remove under a parent with a default', {
     'removes a nested key under a parent with a default, without writing the default': NESTED
+  }),
+  ...differs(D4, 'update: remove one key of a record of lists', {
+    'removes one key of a record of lists': NESTED
+  }),
+  ...differs(D4, 'update: remove one key of a record of objects', {
+    'removes one key of a record of objects': NESTED
+  }),
+  ...differs(D7, 'update: remove one key of a record keyed by an enum', {
+    'refuses to remove a key of a record keyed by an enum': WRITE
   }),
   ...differs(D4, 'update: list element in a required list', {
     'removes a list element in a required list': NESTED
@@ -249,6 +263,9 @@ export const allowlist: AllowlistEntry[] = [
 
   ...differs(D10, 'update: list stored as a list', {
     'stores a list as a list when a set attribute is removed in the same update': EVERY
+  }),
+  ...differs(D18, 'update: remove createdAt', {
+    'refuses to remove createdAt': ['write', 'stored']
   }),
   ...differs(D14, 'update: an item read and written back with its updatedAt', {
     'writes the read item back with a change': ['write', 'stored', 'strictRead']

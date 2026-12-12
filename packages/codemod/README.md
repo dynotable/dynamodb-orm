@@ -1,7 +1,7 @@
 # dynotable-orm-codemod
 
-Migrates dynamoose code and schemas to [dynotable-orm](https://www.npmjs.com/package/dynotable-orm). It marks
-what it cannot move with a TODO comment.
+Migrates dynamoose code and schemas to [dynotable-orm](https://www.npmjs.com/package/dynotable-orm). A TODO
+comment marks each change you need to make by hand.
 
 ```sh
 npm install --save-dev dynotable-orm-codemod
@@ -9,11 +9,10 @@ npx dynotable-orm-codemod tsconfig.json --dry-run   # lists the files it would c
 npx dynotable-orm-codemod tsconfig.json
 ```
 
-The project must still resolve `dynamoose` when the codemod runs. The exit code is 0 when nothing is left to
-do, 1 when a TODO is left, and 2 for a bad command line. The codemod does not format what it writes: run
-the project's formatter after it.
+Keep `dynamoose` installed while the codemod runs. It exits with 0 when no TODOs remain, 1 when at least
+one TODO remains, and 2 for an invalid command line. Run the project's formatter after the codemod.
 
-The same run is a function, for scripts:
+To run the migration from a script, call the exported function.
 
 ```text
 import {migrate} from 'dynotable-orm-codemod';

@@ -753,6 +753,27 @@ const added: Case[] = [
     ]
   },
   {
+    name: 'update: remove createdAt',
+    dynamoose: schemaOf({id: Number, n: Number}, isoTimestamps),
+    lib: {
+      schema: z.object({
+        id: z.number(),
+        n: opt.num(),
+        createdAt: z.date().default(() => new Date()),
+        updatedAt: z.date().optional()
+      }),
+      options: {hashKey: 'id', timestamps: true, defaultDateStorage: 'iso'}
+    },
+    steps: [
+      seed({
+        n: {N: '1'},
+        createdAt: {S: '2020-01-01T00:00:00.000Z'},
+        updatedAt: {S: '2020-01-01T00:00:00.000Z'}
+      }),
+      {label: 'refuses to remove createdAt', update: [K, {$REMOVE: ['createdAt']}]}
+    ]
+  },
+  {
     // This lib writes a nested truthy default as a $SET of it: the field's set modifier, then the hook. dynamoose
     // 4.2.0 writes it as a top-level attribute (D3).
     name: 'update: nested truthy default',
@@ -1328,6 +1349,48 @@ const regression: Case[] = [
     steps: [
       {label: 'a nested path through __proto__', update: [K, {$SET: {'meta.__proto__': 'x'}}]},
       {label: 'a nested path through constructor', update: [K, {$SET: {'meta.constructor': 'x'}}]}
+    ]
+  },
+  // A record keyed by any string makes each key optional: removing one leaves a valid record, even when the
+  // values are required lists or objects. A record keyed by an enum is exhaustive, so its keys stay required.
+  ...(
+    [
+      ['lists', z.array(z.string()), {L: [{S: 'x'}]}, 'removes one key of a record of lists'],
+      [
+        'objects',
+        z.object({n: z.number()}),
+        {M: {n: {N: '1'}}},
+        'removes one key of a record of objects'
+      ]
+    ] as Array<[string, z.ZodType, AttributeValue, string]>
+  ).map(([field, value, stored, label]): Case => ({
+    name: `update: remove one key of a record of ${field}`,
+    dynamoose: schemaOf({id: Number, [field]: Object}, {saveUnknown: [`${field}.**`]}),
+    lib: {
+      schema: z.object({id: z.number(), [field]: z.record(z.string(), value).optional()}),
+      options: {hashKey: 'id', unknownKeys: 'dynamoose'}
+    },
+    steps: [
+      seed({[field]: {M: {a: stored, b: stored}}}),
+      {label, update: [K, {$REMOVE: [`${field}.a`]}]}
+    ]
+  })),
+  {
+    name: 'update: remove one key of a record keyed by an enum',
+    dynamoose: schemaOf({id: Number, byEnum: Object}, {saveUnknown: ['byEnum.**']}),
+    lib: {
+      schema: z.object({
+        id: z.number(),
+        byEnum: z.record(z.enum(['a', 'b']), z.array(z.string())).optional()
+      }),
+      options: {hashKey: 'id', unknownKeys: 'dynamoose'}
+    },
+    steps: [
+      seed({byEnum: {M: {a: {L: [{S: 'x'}]}, b: {L: [{S: 'y'}]}}}}),
+      {
+        label: 'refuses to remove a key of a record keyed by an enum',
+        update: [K, {$REMOVE: ['byEnum.a']}]
+      }
     ]
   },
   {

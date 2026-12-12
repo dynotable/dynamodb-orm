@@ -1,24 +1,24 @@
 # dynotable-orm: a TypeScript DynamoDB ORM and dynamoose alternative
 
-A type-safe, fast DynamoDB ORM for TypeScript. Define each model with Zod or any Standard Schema, and keys,
-updates, conditions and queries are typed from it. It reads and writes tables that dynamoose wrote, and a
-codemod moves dynamoose code over.
+A TypeScript ORM for DynamoDB. Define a model with Zod or any Standard Schema to get typed keys, updates,
+conditions and queries. You can use it with existing dynamoose tables and migrate your code with the codemod.
 
-- **dynamoose call shapes.** `get`, `create`, `update`, `query`, `scan`, conditions, transactions and batches
-  keep the shapes you know. Your schema gives the types: keys, update paths, condition values, index names.
-- **The same stored bytes.** Whole-item writes and top-level updates store the same bytes as dynamoose 4.2.0,
-  apart from three top-level edge cases, as an equivalence suite checks on DynamoDB Local. An update of a
-  nested path does not: dynamoose writes it
-  as a top-level attribute named by the path. The known differences are in the
-  [migration guide](docs/migration-from-dynamoose.md#allowlisted-differences).
-- **Any Standard Schema validates.** The Zod 4 adapter adds keys, indexes, Date storage and per-path checks
-  on updates. Refinements run on every whole-item write.
-- **Fast.** In a CPU benchmark on a stub client (measured 2026-11-06), a create or update on a schema of
-  about 60 attributes is 93 to 854 times faster than dynamoose 4.2.0, and as fast as hand-written AWS SDK
-  code or faster. On a 5-attribute schema, hand-written SDK code is faster on some calls. On reads,
-  dynamoose type-checks each attribute and dynotable-orm runs no check, so those numbers compare different
-  work. See [benchmarks](docs/benchmarks.md).
-- **A codemod** moves dynamoose code over and marks what it cannot move with a TODO.
+The API follows dynamoose for `get`, `create`, `update`, `query`, `scan`, conditions, transactions and
+batches. The schema types key fields, update paths, condition values and index names.
+
+The equivalence suite checks that whole-item writes and top-level updates store the same bytes as
+dynamoose 4.2.0 on DynamoDB Local, with three top-level exceptions. Nested paths differ.
+Dynamoose writes a top-level attribute named after the path. dynotable-orm updates the nested field.
+See the [migration guide](docs/migration-from-dynamoose.md#allowlisted-differences).
+
+The schema runs its refinements on each whole-item write. The Zod 4 adapter also lets you mark keys,
+indexes and Date storage on fields and validates update paths individually.
+
+In the 2026-11-06 CPU benchmark with a stub client, dynotable-orm ran creates and updates on a schema
+of about 60 attributes 93 to 854 times as fast as dynamoose 4.2.0. It matched or exceeded the speed
+of hand-written AWS SDK code. The SDK was faster on some calls on a 5-attribute schema. The libraries
+do different work on reads. Dynamoose checks each attribute's type. dynotable-orm skips that check.
+See [benchmarks](docs/benchmarks.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/benchmark-order-dark.svg">
@@ -80,14 +80,14 @@ const found = await User.query('email').eq('ada@example.com').exec();
 console.log(user?.plan, found.count);
 ```
 
-`create` writes only when the key is not stored yet; pass `{overwrite: true}` to replace. `User.update` with
-a wrong path or value type does not compile.
+`create` requires a new key by default. Pass `{overwrite: true}` to replace the item at an existing key.
+TypeScript rejects a `User.update` call with the wrong path or value type.
 
 ## Types from the schema
 
-Define the shape of an item once, as a schema. You write no interface: `model()` infers every type of the
-model from the schema and its marks. The same schema validates each whole-item write at runtime, and with
-the Zod adapter each update too. When you change a field, the types and the validation change together.
+`model()` infers the model types from the schema and its field metadata. The schema validates
+whole-item writes at runtime. With the Zod adapter it also validates updates. Editing a field in the
+schema changes its types and its validation together.
 
 ```ts
 import {
@@ -182,14 +182,14 @@ export const Session = model(
 ```
 
 You can also give the same settings as model options (`hashKey`, `rangeKey`, `indexes`, `dates`, `combine`).
-A setting that a field and an option both give, with different values, throws a `ConfigError` at `model()`.
-`getDynamoMeta(schema)` reads a field's metadata, for tools that build on your schemas.
+If a field and a model option give different values for the same setting, `model()` throws a
+`ConfigError`. Tools that use your schemas can read a field's metadata with `getDynamoMeta(schema)`.
 
 `combine(z.string(), ['a', 'b'], '#')` makes a field the join of other fields, as dynamoose's `COMBINE`
 type does. The separator defaults to `,`.
 
-A schema from `z.compile()` (Zod 4.5 or later) works as a model schema and keeps its marks. Compile the
-object after you mark its fields, because a mark returns a new, uncompiled schema.
+Models accept a schema from `z.compile()` (Zod 4.5 or later) and keep its field metadata. Mark the
+fields before compiling the object. Each mark returns a new, uncompiled schema.
 
 ## Model options
 
@@ -228,9 +228,9 @@ field's storage (`'iso'`, `'milliseconds'` or `'seconds'`). A codebase whose ite
 
 ## Without Zod
 
-Any [Standard Schema](https://standardschema.dev) validates whole items. Give the keys, indexes and Date
-storage as model options. Without the adapter, updates are not checked against the schema (Standard Schema
-can only validate a whole value), and keys and condition values are not transformed.
+You can validate whole items with any [Standard Schema](https://standardschema.dev). Set keys, indexes
+and Date storage in the model options. Standard Schema validates a complete value. Without the Zod
+adapter, the ORM skips schema validation for partial updates and leaves keys and condition values as provided.
 
 ## Docs
 
