@@ -348,6 +348,325 @@ describe('toStoredItem', () => {
     });
   });
 
+  it('puts back the undeclared keys dynamoose keeps in the values of a record, at any depth', () => {
+    const reference = z.object({token: z.string(), card: z.object({last4: z.string()}).optional()});
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        references: z.record(z.string(), reference),
+        nested: z.object({lists: z.record(z.string(), z.array(reference))}).optional()
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(
+        plan,
+        {
+          id: 'x',
+          references: {h1: {token: 't', extra: 'k', card: {last4: '1234', brand: 'visa'}}},
+          nested: {lists: {a: [{token: 'u', extra: 1}]}}
+        },
+        create
+      )
+    ).toStrictEqual({
+      id: {S: 'x'},
+      references: {
+        M: {
+          h1: {
+            M: {
+              token: {S: 't'},
+              card: {M: {last4: {S: '1234'}, brand: {S: 'visa'}}},
+              extra: {S: 'k'}
+            }
+          }
+        }
+      },
+      nested: {M: {lists: {M: {a: {L: [{M: {token: {S: 'u'}, extra: {N: '1'}}}]}}}}}
+    });
+  });
+
+  it("does not put back a key that a transform of a record's value takes out", () => {
+    const reference = z
+      .object({token: z.string(), secret: z.string().optional()})
+      .transform(({token}) => ({token}));
+    const plan = planOf(z.object({id: z.string(), references: z.record(z.string(), reference)}), {
+      hashKey: 'id',
+      unknownKeys: 'dynamoose'
+    });
+
+    expect(
+      toStoredItem(plan, {id: 'x', references: {h1: {token: 't', secret: 's', extra: 'k'}}}, create)
+    ).toStrictEqual({id: {S: 'x'}, references: {M: {h1: {M: {token: {S: 't'}}}}}});
+  });
+
+  it('does not put back the source key of a record whose key schema renames it', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        labels: z.record(
+          z.string().transform((k) => k.toLowerCase()),
+          z.object({v: z.string()})
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(toStoredItem(plan, {id: 'x', labels: {H1: {v: 'a'}}}, create)).toStrictEqual({
+      id: {S: 'x'},
+      labels: {M: {h1: {M: {v: {S: 'a'}}}}}
+    });
+  });
+
+  it('does not put back the source key of a record whose key schema lowercases it with a check', () => {
+    const plan = planOf(
+      z.object({id: z.string(), labels: z.record(z.string().toLowerCase(), z.string())}),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(toStoredItem(plan, {id: 'x', labels: {H1: 'a'}}, create)).toStrictEqual({
+      id: {S: 'x'},
+      labels: {M: {h1: {S: 'a'}}}
+    });
+  });
+
+  it('does not put back an entry that a record transform piped into a record takes out', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        labels: z
+          .record(z.string(), z.string())
+          .transform(({secret: _secret, ...kept}) => kept)
+          .pipe(z.record(z.string(), z.string()))
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(toStoredItem(plan, {id: 'x', labels: {keep: 'v', secret: 's'}}, create)).toStrictEqual({
+      id: {S: 'x'},
+      labels: {M: {keep: {S: 'v'}}}
+    });
+  });
+
+  it('stores the catch fallback of a record, and of an object that holds a record, without the rejected entries', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        counts: z.record(z.string(), z.number()).catch({}),
+        meta: z.object({tags: z.record(z.string(), z.number())}).catch({tags: {}})
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', counts: {a: 'bad'}, meta: {tags: {b: 'bad'}}}, create)
+    ).toStrictEqual({id: {S: 'x'}, counts: {M: {}}, meta: {M: {tags: {M: {}}}}});
+  });
+
+  it('restores nothing below a catch, also when the value parses without the fallback', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        meta: z.object({tags: z.record(z.string(), z.string())}).catch({tags: {}})
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', meta: {tags: {a: 'v'}, extra: 'keep'}}, create)
+    ).toStrictEqual({id: {S: 'x'}, meta: {M: {tags: {M: {a: {S: 'v'}}}}}});
+  });
+
+  it('restores nothing in a record whose key schema merges two source keys', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        labels: z.record(z.string().toLowerCase(), z.object({v: z.string()}))
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(
+        plan,
+        {id: 'x', labels: {h1: {v: 'first', extra: 'old'}, H1: {v: 'second'}}},
+        create
+      )
+    ).toStrictEqual({id: {S: 'x'}, labels: {M: {h1: {M: {v: {S: 'second'}}}}}});
+  });
+
+  it('restores nothing in a record whose key transform swaps two keys', () => {
+    const swap: Record<string, string> = {a: 'b', b: 'a'};
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        labels: z.record(
+          z.string().transform((k) => swap[k] ?? k),
+          z.object({v: z.string()})
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', labels: {a: {v: '1', extra: 'e'}, b: {v: '2'}}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      labels: {M: {b: {M: {v: {S: '1'}}}, a: {M: {v: {S: '2'}}}}}
+    });
+  });
+
+  it('restores nothing in a record whose key overwrite check swaps two keys', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        labels: z.record(
+          z.string().overwrite((k) => (k === 'a' ? 'b' : k === 'b' ? 'a' : k)),
+          z.object({v: z.string()})
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', labels: {a: {v: 'A', extra: 'e'}, b: {v: 'B'}}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      labels: {M: {b: {M: {v: {S: 'A'}}}, a: {M: {v: {S: 'B'}}}}}
+    });
+  });
+
+  it('restores nothing in a union of records, as the option that parsed is unknown', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        refs: z.union([
+          z.record(z.string(), z.object({kind: z.literal('a')})),
+          z.record(
+            z.string(),
+            z
+              .object({kind: z.literal('b'), secret: z.string()})
+              .transform(({secret: _secret, ...kept}) => kept)
+          )
+        ])
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', refs: {h1: {kind: 'b', secret: 's'}}}, create)
+    ).toStrictEqual({id: {S: 'x'}, refs: {M: {h1: {M: {kind: {S: 'b'}}}}}});
+  });
+
+  it('restores nothing in a record whose key schema is a union that hides an overwrite check', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        labels: z.record(
+          z.union([
+            z.literal('z'),
+            z.string().overwrite((k) => (k === 'a' ? 'b' : k === 'b' ? 'a' : k))
+          ]),
+          z.object({v: z.string()})
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', labels: {a: {v: 'A', extra: 'e'}, b: {v: 'B'}}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      labels: {M: {b: {M: {v: {S: 'A'}}}, a: {M: {v: {S: 'B'}}}}}
+    });
+  });
+
+  it('restores nothing in a value whose overwrite check reorders it', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        refs: z.record(
+          z.string(),
+          z.array(z.object({v: z.string()})).overwrite((a) => [...a].reverse())
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', refs: {h1: [{v: 'A', extra: 'e'}, {v: 'B'}]}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      refs: {M: {h1: {L: [{M: {v: {S: 'B'}}}, {M: {v: {S: 'A'}}}]}}}
+    });
+  });
+
+  it('restores nothing in a value whose pipe input reorders a nested list', () => {
+    const list = z.array(z.object({v: z.string()}));
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        refs: z.record(
+          z.string(),
+          z.object({items: list.overwrite((a) => [...a].reverse())}).pipe(z.object({items: list}))
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', refs: {h1: {items: [{v: 'A', extra: 'e'}, {v: 'B'}]}}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      refs: {M: {h1: {M: {items: {L: [{M: {v: {S: 'B'}}}, {M: {v: {S: 'A'}}}]}}}}}
+    });
+  });
+
+  it('restores nothing in a value whose codec reorders it', () => {
+    const list = z.array(z.object({v: z.string()}));
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        refs: z.record(
+          z.string(),
+          z.codec(list, list, {decode: (a) => [...a].reverse(), encode: (a) => [...a].reverse()})
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', refs: {h1: [{v: 'A', extra: 'e'}, {v: 'B'}]}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      refs: {M: {h1: {L: [{M: {v: {S: 'B'}}}, {M: {v: {S: 'A'}}}]}}}
+    });
+  });
+
+  it('restores nothing in a value whose pipe input has an overwrite check that reorders it', () => {
+    const element = z.object({v: z.string()});
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        refs: z.record(
+          z.string(),
+          z
+            .array(element)
+            .overwrite((a) => [...a].reverse())
+            .pipe(z.array(element))
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', refs: {h1: [{v: 'A', extra: 'e'}, {v: 'B'}]}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      refs: {M: {h1: {L: [{M: {v: {S: 'B'}}}, {M: {v: {S: 'A'}}}]}}}
+    });
+  });
+
   describe('with a non-Zod schema', () => {
     const plan = planOf(fixtureSchema, {hashKey: 'id', dates: {at: 'seconds'}, timestamps: true});
 

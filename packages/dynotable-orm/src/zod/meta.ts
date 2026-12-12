@@ -11,10 +11,16 @@ export {type FieldMeta, getDynamoMeta} from './walk.js';
 export type Schema = $ZodType & {clone(def?: object): unknown};
 
 function mark<S extends Schema, M>(schema: S, meta: FieldMeta): WithMeta<S, M> {
-  return schema.clone({
-    ...schema._zod.def,
-    [META]: {...getDynamoMeta(schema), ...meta}
-  }) as WithMeta<S, M>;
+  // Copied by descriptor, not spread: `.default(fn)` keeps `fn` behind a `defaultValue` getter, and a
+  // spread would call it once and give every item that one value.
+  const next = Object.defineProperties({}, Object.getOwnPropertyDescriptors(schema._zod.def));
+  Object.defineProperty(next, META, {
+    value: {...getDynamoMeta(schema), ...meta},
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+  return schema.clone(next) as WithMeta<S, M>;
 }
 
 export const hashKey = <S extends Schema>(s: S) => mark<S, {hashKey: true}>(s, {hashKey: true});

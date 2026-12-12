@@ -17,8 +17,16 @@ import type {StandardResult, StandardSchema} from '../types.js';
  * A transform that takes any value (`z.preprocess`) has no input shape: `anyInput` marks it. Its input is kept whole,
  * and its output is what it declares: an update path and an appended element resolve by it, as dynamoose's by its schema.
  */
+/**
+ * `barrier`: a container whose output need not line up with its input (a `.catch()` fallback, an overwrite check,
+ * a codec), so nothing restores below it.
+ */
 export type Shape =
-  | {readonly type: 'value'}
+  /**
+   * `open`: a record under `unknownKeys: 'dynamoose'`, stored as given, whose values keep their undeclared keys
+   * (dynamoose's `key.**`). It is the record's shape, opened, for the restore only.
+   */
+  | {readonly type: 'value'; readonly open?: Shape; readonly barrier?: true}
   | {readonly type: 'date'; readonly storage?: DateStorage}
   | {readonly type: 'set'}
   | {
@@ -26,6 +34,7 @@ export type Shape =
       readonly element: Shape;
       readonly transformed?: true;
       readonly output?: Shape;
+      readonly barrier?: true;
     }
   | {
       readonly type: 'tuple';
@@ -33,6 +42,7 @@ export type Shape =
       readonly rest?: Shape;
       readonly transformed?: true;
       readonly output?: Shape;
+      readonly barrier?: true;
     }
   /** `strict`: undeclared keys are kept for the schema to reject (`z.strictObject`). */
   | {
@@ -43,6 +53,7 @@ export type Shape =
       readonly transformed?: true;
       readonly output?: Shape;
       readonly anyInput?: true;
+      readonly barrier?: true;
     };
 
 export interface SchemaAdapter {
@@ -66,6 +77,8 @@ export interface SchemaAdapter {
   nullable(path: readonly Segment[]): boolean;
   /** The schema at `path` has its own checks or transform, so it can only judge a whole value: a partial write under it is refused. */
   hasRule(path: readonly Segment[]): boolean;
+  /** `path` names a key of a record whose keys are optional (any key type but an enum or a literal), so it may be removed. */
+  isOptionalEntry(path: readonly Segment[]): boolean;
   /** The DynamoDB scalar type a key attribute at `path` has, when the schema gives exactly one. */
   keyType(path: readonly Segment[]): 'S' | 'N' | undefined;
   describe(): Shape;
@@ -203,9 +216,20 @@ function merge(a: Shape, b: Shape): Shape {
     const rest = a.rest && b.rest ? merge(a.rest, b.rest) : (a.rest ?? b.rest);
     // Either option strict: the union gets the undeclared keys, so Zod rejects or strips them as it would the caller's value.
     const strict = a.strict || b.strict;
-    input = {type: 'object', fields, ...(rest && {rest}), ...(strict && {strict})};
+    const barrier = a.barrier || b.barrier;
+    input = {
+      type: 'object',
+      fields,
+      ...(rest && {rest}),
+      ...(strict && {strict}),
+      ...(barrier && {barrier})
+    };
   } else if (a.type === 'list' && b.type === 'list') {
-    input = {type: 'list', element: merge(a.element, b.element)};
+    const barrier = a.barrier || b.barrier;
+    input = {type: 'list', element: merge(a.element, b.element), ...(barrier && {barrier})};
+  } else if (a.type === 'value' && b.type === 'value') {
+    // Two union options that hold records: which one parsed is unknown, so nothing restores.
+    return a === b || (!a.open && !b.open) ? a : VALUE;
   } else return a.type === b.type && a.type !== 'tuple' ? a : VALUE;
   return a.transformed || b.transformed
     ? transformed(input, merge(a.output ?? a, b.output ?? b))
@@ -219,17 +243,20 @@ function openDeep(s: Shape): Shape {
       return {
         type: 'object',
         fields: new Map([...s.fields].map(([k, f]) => [k, openDeep(f)])),
-        rest: VALUE,
+        // A record's value shape stays the rest, opened in turn.
+        rest: s.rest ? openDeep(s.rest) : VALUE,
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: openDeep(s.output)}),
-        ...(s.anyInput && {anyInput: true})
+        ...(s.anyInput && {anyInput: true}),
+        ...(s.barrier && {barrier: true})
       };
     case 'list':
       return {
         type: 'list',
         element: openDeep(s.element),
         ...(s.transformed && {transformed: true}),
-        ...(s.output && {output: openDeep(s.output)})
+        ...(s.output && {output: openDeep(s.output)}),
+        ...(s.barrier && {barrier: true})
       };
     case 'tuple':
       return {
@@ -237,7 +264,8 @@ function openDeep(s: Shape): Shape {
         items: s.items.map(openDeep),
         ...(s.rest && {rest: openDeep(s.rest)}),
         ...(s.transformed && {transformed: true}),
-        ...(s.output && {output: openDeep(s.output)})
+        ...(s.output && {output: openDeep(s.output)}),
+        ...(s.barrier && {barrier: true})
       };
     default:
       return s;
@@ -273,6 +301,27 @@ function transforms(s: $ZodType): boolean {
   });
 }
 
+// A catch, an overwrite check or a pipe (a codec too) on any layer of `s`. A pipe's input can rebuild the value at
+// any depth, and the restore walks its output only.
+function breaksRestore(s: $ZodType): boolean {
+  const d = def(s);
+  if (d.type === 'catch' || d.type === 'pipe' || hasCallbackCheck(s, ['overwrite'])) return true;
+  return WRAPPERS.has(d.type) && breaksRestore(d.innerType);
+}
+
+function hasCallbackCheck(s: $ZodType, kinds: readonly string[]): boolean {
+  return (def(s).checks ?? []).some((c: $ZodType) => kinds.includes(def(c).check));
+}
+
+// A plain string, enum, literal or template literal key with no overwrite check returns each key as given.
+function keepsKeys(s: $ZodType): boolean {
+  const d = def(s);
+  return (
+    ['string', 'enum', 'literal', 'template_literal'].includes(d.type) &&
+    !(d.checks ?? []).some((c: $ZodType) => def(c).check === 'overwrite')
+  );
+}
+
 const inputEnd = (s: $ZodType, declared = false): $ZodType => {
   let last = s;
   for (last of layers(s, true, declared));
@@ -286,6 +335,12 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
   // `Shape`; any other value without an output pipe is kept as the transform returns it: a Date that becomes a
   // string is not read back as a Date. A Date marked with a storage stays one.
   const shapeOf = (s: $ZodType, root = false): Shape => {
+    const shape = parsedShapeOf(s, root);
+    const canRestore = shape.type === 'value' ? shape.open !== undefined : isContainer(shape);
+    if (!canRestore) return shape;
+    return breaksRestore(s) ? ({...shape, barrier: true} as Shape) : shape;
+  };
+  const parsedShapeOf = (s: $ZodType, root: boolean): Shape => {
     const shape = shapeOfInput(s, root);
     if (!transforms(s)) return shape;
     const piped = unwrap(s);
@@ -307,6 +362,8 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
       };
     if (shape.type === 'date' && shape.storage !== undefined && (output ?? shape).type === 'date')
       return shape;
+    // A record is a value, not a container, so it keeps no transform mark: nothing restores below a transform.
+    if (output?.type === 'value') return VALUE;
     return output ?? VALUE;
   };
   const shapeOfInput = (s: $ZodType, root: boolean): Shape => {
@@ -327,7 +384,14 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
           ...(d.rest && {rest: shapeOf(d.rest)})
         };
       case 'record':
-        return dynamoose ? VALUE : {type: 'object', fields: new Map(), rest: shapeOf(d.valueType)};
+        // Any other key schema can rename or swap keys, which no check on the output finds: nothing restores.
+        if (dynamoose && !keepsKeys(d.keyType)) return VALUE;
+        return dynamoose
+          ? {
+              type: 'value',
+              open: openDeep({type: 'object', fields: new Map(), rest: shapeOf(d.valueType)})
+            }
+          : {type: 'object', fields: new Map(), rest: shapeOf(d.valueType)};
       case 'object': {
         const entries = Object.entries<$ZodType>(d.shape);
         const fields = new Map(entries.map(([k, f]) => [k, shapeOf(f)]));
@@ -515,6 +579,16 @@ export function zodAdapter(standard: StandardSchema, unknownKeys: UnknownKeys): 
         }
       }
       return false;
+    },
+    isOptionalEntry(path) {
+      const key = path.at(-1);
+      if (typeof key !== 'string' || path.length < 2) return false;
+      // Zod 4 makes a record keyed by an enum or a literal exhaustive: each of those keys is required.
+      const exhaustive = (d: Def) => ['enum', 'literal'].includes(def(unwrap(d.keyType)).type);
+      return candidates(path.slice(0, -1), true).some((s) => {
+        const d = def(inputEnd(s));
+        return d.type === 'record' && !exhaustive(d);
+      });
     },
     keyType(path) {
       const kinds = new Set(candidates(path).flatMap(scalarKinds));

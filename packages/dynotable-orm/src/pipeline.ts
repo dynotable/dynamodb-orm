@@ -20,12 +20,13 @@ type Restore = (out: unknown, source: unknown) => unknown;
 // `output` drives the stored form, the read and the paths, and restore and undefault stop at it. `anyInput`: a
 // preprocess, whose output is also what an update path and an appended element resolve by.
 type Node =
-  | {type: 'value'}
+  /** `open`: the shape the restore walks below a record stored as given (dynamoose's `key.**`). */
+  | {type: 'value'; open?: Node; barrier?: true}
   /** A Set holds no path below it. */
   | {type: 'set'}
   | {type: 'date'; storage: DateStorage}
-  | {type: 'list'; element: Node; transformed?: true; output?: Node}
-  | {type: 'tuple'; items: Node[]; rest?: Node; transformed?: true; output?: Node}
+  | {type: 'list'; element: Node; transformed?: true; output?: Node; barrier?: true}
+  | {type: 'tuple'; items: Node[]; rest?: Node; transformed?: true; output?: Node; barrier?: true}
   | {
       type: 'object';
       fields: Map<string, Node>;
@@ -34,6 +35,7 @@ type Node =
       transformed?: true;
       output?: Node;
       anyInput?: true;
+      barrier?: true;
     };
 
 export interface Converters {
@@ -90,7 +92,8 @@ function toNode(s: Shape, storage: DateStorage): Node {
         type: 'list',
         element: toNode(s.element, storage),
         ...(s.transformed && {transformed: true}),
-        ...(s.output && {output: toNode(s.output, storage)})
+        ...(s.output && {output: toNode(s.output, storage)}),
+        ...(s.barrier && {barrier: true})
       };
     case 'tuple':
       return {
@@ -98,7 +101,8 @@ function toNode(s: Shape, storage: DateStorage): Node {
         items: s.items.map((i) => toNode(i, storage)),
         ...(s.rest && {rest: toNode(s.rest, storage)}),
         ...(s.transformed && {transformed: true}),
-        ...(s.output && {output: toNode(s.output, storage)})
+        ...(s.output && {output: toNode(s.output, storage)}),
+        ...(s.barrier && {barrier: true})
       };
     case 'object':
       return {
@@ -108,8 +112,13 @@ function toNode(s: Shape, storage: DateStorage): Node {
         ...(s.strict && {strict: true}),
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: toNode(s.output, storage)}),
-        ...(s.anyInput && {anyInput: true})
+        ...(s.anyInput && {anyInput: true}),
+        ...(s.barrier && {barrier: true})
       };
+    case 'value':
+      return s.open
+        ? {type: 'value', open: toNode(s.open, storage), ...(s.barrier && {barrier: true})}
+        : VALUE;
     default:
       return VALUE;
   }
@@ -220,8 +229,8 @@ function compileDrop(node: Node): Walk | undefined {
 
 // Returns `out`, or a copy of it at each level that gains a key: Zod freezes a `.readonly()` output.
 function compileRestore(node: Node): Restore | undefined {
-  // The transform's output need not line up with its input.
-  if (isTransformed(node)) return undefined;
+  // A transform's output need not line up with its input, nor need a barrier's.
+  if (isTransformed(node) || ('barrier' in node && node.barrier)) return undefined;
   switch (node.type) {
     case 'list':
     case 'tuple': {
@@ -251,6 +260,8 @@ function compileRestore(node: Node): Restore | undefined {
         (e): e is [string, Restore] => e[1] !== undefined
       );
       const open = node.rest !== undefined;
+      // A record's values: an undeclared key the schema kept is walked by the record's value shape.
+      const rest = node.rest && compileRestore(node.rest);
       if (!open && fields.length === 0) return undefined;
       const declared = node.fields;
       return (out, source) => {
@@ -266,8 +277,36 @@ function compileRestore(node: Node): Restore | undefined {
           if (v !== out[k]) put(k, v);
         }
         if (open)
-          for (const k of Object.keys(source))
-            if (!declared.has(k) && !Object.hasOwn(out, k)) put(k, source[k]);
+          for (const k of Object.keys(source)) {
+            if (declared.has(k)) continue;
+            if (!Object.hasOwn(out, k)) put(k, source[k]);
+            else if (rest) {
+              const v = rest(out[k], source[k]);
+              if (v !== out[k]) put(k, v);
+            }
+          }
+        return res;
+      };
+    }
+    case 'value': {
+      // A record declares every key, so a key the output lacks was renamed or rejected, never stripped: only the
+      // entries the output keeps are restored, by the value shape.
+      const open = node.open;
+      const entry = open?.type === 'object' && open.rest && compileRestore(open.rest);
+      if (!entry) return undefined;
+      return (out, source) => {
+        if (!isObject(out) || !isObject(source)) return out;
+        // A source key the output lacks was renamed, or two keys merged: an output key may not name its source entry.
+        if (Object.keys(source).some((k) => !Object.hasOwn(out, k))) return out;
+        let res = out;
+        for (const k of Object.keys(out)) {
+          if (!Object.hasOwn(source, k)) continue;
+          guardKey(k);
+          const v = entry(out[k], source[k]);
+          if (v === out[k]) continue;
+          if (res === out) res = {...out};
+          res[k] = v;
+        }
         return res;
       };
     }
@@ -457,13 +496,19 @@ function compileUndefault(
   };
 }
 
-// A `value` holds anything below it, so the walk stops there and every deeper path is accepted.
-function nodeAt(root: Node, path: readonly PathSegment[], input = false): Node | undefined {
+// A `value` holds anything below it, so the walk stops there and every deeper path is accepted. `open`: the walk
+// goes on through an open record's shape, which only the restore reads.
+function nodeAt(
+  root: Node,
+  path: readonly PathSegment[],
+  {input = false, open = false}: {input?: boolean; open?: boolean} = {}
+): Node | undefined {
   let node = root;
   for (const seg of path) {
     // The stored value below a transformed container has the shape of its output.
     while (isTransformed(node) && (!input || declares(node))) node = node.output;
     let next: Node | undefined;
+    if (node.type === 'value' && open && node.open) node = node.open;
     if (node.type === 'value') return node;
     if (node.type === 'object')
       next = typeof seg === 'string' ? (node.fields.get(seg) ?? node.rest) : undefined;
@@ -510,11 +555,13 @@ export function buildConverters(meta: ModelMetadata): Converters {
   const toStored = compileToStored(root);
   const fromStored = compileFromStored(root);
   const at = (path: readonly PathSegment[], input = false) => {
-    const node = nodeAt(root, path, input);
+    const node = nodeAt(root, path, {input});
     if (node === undefined) return undefined;
     const cut = drop && compileDrop(node);
     const walk = compileToStored(node, input);
-    const back = restore && compileRestore(node);
+    // An entry of an open record is restored by the record's value shape, not by the whole record's.
+    const restoreNode = restore && nodeAt(root, path, {input, open: true});
+    const back = restoreNode && compileRestore(restoreNode);
     const {adapter} = meta;
     const undefault = adapter && compileUndefault(node, path, (p) => adapter.defaults(p, true));
     return {

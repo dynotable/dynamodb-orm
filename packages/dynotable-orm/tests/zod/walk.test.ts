@@ -194,12 +194,14 @@ describe('describe', () => {
         }),
         closed: z.object({x: z.string()})
       });
+      // Stored as given; `open` is the record's shape, opened, which the restore walks (dynamoose's `key.**`).
+      const record = {type: 'value', open: {type: 'object', fields: new Map(), rest: value}};
       expect(zodAdapter(schema, 'dynamoose').describe()).toStrictEqual(
         object({
-          top: value,
+          top: record,
           a: object(
             {
-              meta: value,
+              meta: record,
               b: object({c: date}, value),
               l: {type: 'list', element: object({d: value}, value)}
             },

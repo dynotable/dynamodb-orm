@@ -60,6 +60,8 @@ interface UpdateField {
   makeDefault?: () => unknown;
   /** The nearest ancestor with its own checks or transform: a partial write under it is refused. */
   ruled?: string;
+  /** A key of a record whose keys are optional: removing it leaves a valid record. */
+  optionalEntry?: true;
 }
 
 const updateField = perPlan((plan, key): UpdateField => {
@@ -76,6 +78,7 @@ const updateField = perPlan((plan, key): UpdateField => {
   }
   const makeDefault = adapter?.defaults(path);
   if (makeDefault) field.makeDefault = makeDefault;
+  if (adapter?.isOptionalEntry(path)) field.optionalEntry = true;
   for (let i = path.length - 1; i > 0 && adapter; i--) {
     if (adapter.hasRule(path.slice(0, i))) {
       field.ruled = formatPath(path.slice(0, i));
@@ -149,7 +152,7 @@ export async function updateExpression(
   const skipped: string[] = [];
   let requested = 0;
 
-  const {updatedAt} = plan.timestamps;
+  const {createdAt, updatedAt} = plan.timestamps;
   // `updatedAt` comes first, as in dynamoose, so a timestamped model's simple update keeps dynamoose's text.
   if (updatedAt) {
     const value = stamp(updatedAt, new Date());
@@ -163,6 +166,12 @@ export async function updateExpression(
     const {path, at, top} = field;
     // The lib sets updatedAt itself: a caller's value (an item read and written back) would write the path twice.
     if (updatedAt && path[0] === updatedAt.name) continue;
+    // A remove would let the field's default stamp the update's time as the creation time.
+    const removes =
+      change.kind === 'remove' || (change.kind === 'set' && change.value === undefined);
+    if (createdAt && removes && path.length === 1 && path[0] === createdAt.name) {
+      throw new ExpressionError(`${createdAt.name} is set on create: an update cannot remove it.`);
+    }
     // An undeclared path is dropped, unless the call allows an undeclared top-level attribute, written as given.
     // A remove is kept: dynamoose's `Model.update` removes an undeclared attribute.
     if (at === undefined && change.kind !== 'remove' && !(allowUndeclared && top !== undefined)) {
@@ -194,9 +203,10 @@ export async function updateExpression(
 
     switch (kind) {
       case 'remove':
-        // Removing a list element shifts the list; it never leaves a hole a required check would see. A falsy
-        // default is not written, so its checks do not run: dynamoose removes the attribute.
-        if (field.given && typeof path.at(-1) !== 'number')
+        // Removing a list element shifts the list, and removing an optional record key leaves a valid record:
+        // neither leaves a hole a required check would see. A falsy default is not written, so its checks do not
+        // run: dynamoose removes the attribute.
+        if (field.given && typeof path.at(-1) !== 'number' && !field.optionalEntry)
           await check(field.given, undefined, path);
         actions.push({kind, path});
         if (top !== undefined) whole.set(top, undefined);
