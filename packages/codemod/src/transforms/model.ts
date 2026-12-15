@@ -515,15 +515,6 @@ function getModelDeclaration(ref: Node): Node | undefined {
   return (symbol?.isAlias() ? symbol.getAliasedSymbol() : symbol)?.getDeclarations()[0];
 }
 
-/** A call of dynamoose's `model`, as `dynamoose.model(…)` or an imported `model(…)`. */
-function isModelCall(node: Node): boolean {
-  const callee = Node.isCallExpression(node) ? node.getExpression() : undefined;
-  const name = Node.isPropertyAccessExpression(callee) ? callee.getNameNode() : callee;
-  const symbol = name?.getSymbol();
-  const target = symbol?.isAlias() ? symbol.getAliasedSymbol() : symbol;
-  return target?.getName() === 'model' && fromDynamoose(target);
-}
-
 /** The symbol an identifier refers to as a value: a shorthand property (`{x}`) refers to the variable, not the key. */
 function getValueSymbol(id: Node): ts.Symbol | undefined {
   const parent = id.getParent();
@@ -1380,9 +1371,10 @@ function boundPaths(pattern: Node, prefix: string): string[] {
     });
   if (Node.isArrayBindingPattern(pattern))
     return pattern.getElements().flatMap((e, i) => {
-      if (!Node.isBindingElement(e) || e.getDotDotDotToken()) return [];
+      if (!Node.isBindingElement(e)) return [];
       const path = `${prefix}.${i}`;
-      return [path, ...boundPaths(e.getNameNode(), path)];
+      // jsdoc/require-param asks for an array's rest element too, at its index (an object's rest, it does not).
+      return e.getDotDotDotToken() ? [path] : [path, ...boundPaths(e.getNameNode(), path)];
     });
   return [];
 }

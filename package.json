@@ -5,12 +5,13 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "pnpm@11.25.0",
+  "packageManager": "pnpm@12.28.0",
   "scripts": {
     "build": "pnpm -r build",
     "test": "pnpm -r test",
+    "test:coverage": "pnpm -r test:coverage",
     "test:integration": "pnpm -r test:integration",
-    "lint": "oxlint packages",
+    "lint": "oxlint --type-aware packages",
     "format": "oxfmt",
     "check": "oxfmt --check",
     "typecheck": "pnpm -r typecheck",
@@ -21,7 +22,8 @@
     "test:bench": "pnpm --filter dynotable-orm test:bench"
   },
   "devDependencies": {
-    "oxfmt": "^0.66.0",
-    "oxlint": "^1.35.0"
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "tsrs": "7.1.0-rc.2"
   }
 }

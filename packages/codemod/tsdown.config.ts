@@ -4,5 +4,7 @@ export default defineConfig({
   entry: ['src/index.ts', 'src/bin.ts'],
   format: ['esm', 'cjs'],
   dts: true,
-  clean: true
+  clean: true,
+  // `exports` and `bin` name .js and .d.ts files.
+  fixedExtension: false
 });

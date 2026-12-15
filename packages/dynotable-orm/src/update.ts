@@ -299,6 +299,8 @@ export async function updateExpression(
       );
     }
     const parts = sources.map((s) => whole.get(s)).filter((v) => v !== undefined && v !== null);
+    // dynamoose joins the values as they are, objects included.
+    // oxlint-disable-next-line typescript/no-base-to-string
     const combined = parts.join(separator);
     actions.push({kind: 'set', path: [target], value: marshallValue(combined, dateStorage)});
     // A later combine can take this one as a source.

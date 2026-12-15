@@ -11,21 +11,73 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm check
       - run: pnpm typecheck
-      - run: pnpm test
+      - run: pnpm test:coverage
+      # Coverage change on pull requests, against the last push to main.
+      - name: Upload base coverage
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-base
+          path: packages/*/coverage/coverage-summary.json
+          overwrite: true
+      - name: Download base coverage
+        if: github.event_name == 'pull_request'
+        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
+        with:
+          name: coverage-base
+          path: coverage-base
+          branch: main
+          workflow: ci.yml
+          if_no_artifact_found: warn
+      - name: Report coverage (dynotable-orm)
+        uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
+        with:
+          name: dynotable-orm
+          working-directory: packages/dynotable-orm
+          file-coverage-mode: none
+          json-summary-compare-path: ${{ hashFiles('coverage-base/dynotable-orm/coverage/coverage-summary.json') != '' && '../../coverage-base/dynotable-orm/coverage/coverage-summary.json' || '' }}
+          # A pull request from a fork gets a read-only token: the report goes to the job summary only.
+          comment-on: ${{ github.event.pull_request.head.repo.fork && 'none' || 'pr' }}
+      - name: Report coverage (dynotable-orm-codemod)
+        uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
+        with:
+          name: dynotable-orm-codemod
+          working-directory: packages/codemod
+          file-coverage-mode: none
+          json-summary-compare-path: ${{ hashFiles('coverage-base/codemod/coverage/coverage-summary.json') != '' && '../../coverage-base/codemod/coverage/coverage-summary.json' || '' }}
+          # A pull request from a fork gets a read-only token: the report goes to the job summary only.
+          comment-on: ${{ github.event.pull_request.head.repo.fork && 'none' || 'pr' }}
       - run: pnpm check:package
       # The gate's verdict tests, so a push to main runs them too (the timed gate runs on pull requests only).
       - run: pnpm test:bench
+
+  # The engines floor of the published packages. A separate job, so the required check keeps the name `ci`.
+  node-24:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
 
   integration:
     runs-on: ubuntu-latest
@@ -43,11 +95,11 @@ jobs:
           --health-timeout 2s
           --health-retries 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:integration
@@ -57,19 +109,19 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: head
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: base
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: head/package.json
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: head/.nvmrc
           cache: pnpm
           cache-dependency-path: head/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile

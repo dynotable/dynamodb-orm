@@ -16,7 +16,7 @@ same item (see [Updates](#updates)), and a table whose Dates are not in millisec
   An equivalence suite writes
   each case through both libraries on DynamoDB Local, compares the raw items, and has each library read the
   other's items. An update of a nested path does not store the same item: dynamoose 4.2.0 writes `{$SET:
-{'a.b': 1}}` as a top-level attribute named `a.b` (D3 and D4 in the
+  {'a.b': 1}}` as a top-level attribute named `a.b` (D3 and D4 in the
   [allowlisted differences](#allowlisted-differences)). So a table that dynamoose code updated by nested paths
   can hold such attributes: look for them before you move. dynotable-orm drops them on read (D12), so a read
   followed by a write of the whole item removes them. While old and new code share a table, make nested-path
@@ -316,7 +316,7 @@ A `storage` mark also works inside a list, a record value or a union option:
   for a number field) throws a `ConfigError` at `model()`. With another Standard Schema, make them optional: a
   required one fails the first write.
 - `createdAt` is set on `create`, and replaces a value the input carries. `create(item, {keepCreatedAt:
-true})` keeps the input's value: use it to write back an item you read, as `item.save()` did.
+  true})` keeps the input's value: use it to write back an item you read, as `item.save()` did.
 - `updatedAt` is set on every write. So on a model with timestamps, `update(key, {})` only sets `updatedAt`.
   An `updatedAt` in the changes is ignored: an item you read and write back (`update(item)`) gets a new stamp.
   dynamoose writes both values, and DynamoDB rejects the update.

@@ -58,30 +58,30 @@ export type Shape =
 
 export interface SchemaAdapter {
   /** The field schema at a path, wrappers included. Several union options that match are tried in order. */
-  subSchema(path: readonly Segment[]): StandardSchema | undefined;
+  subSchema: (path: readonly Segment[]) => StandardSchema | undefined;
   /** Parses a value with the field schema at `path`. A value that fails the parse is returned as given. */
-  fieldTransform(path: readonly Segment[]): (value: unknown) => unknown;
+  fieldTransform: (path: readonly Segment[]) => (value: unknown) => unknown;
   /**
    * Returns a fresh default value on each call. `undefined` below a union with more than one option that can hold
    * the value, unless `anyOption`: then the first option's default at `path`.
    */
-  defaults(path: readonly Segment[], anyOption?: boolean): (() => unknown) | undefined;
+  defaults: (path: readonly Segment[], anyOption?: boolean) => (() => unknown) | undefined;
   /**
    * The field schema at `path` for a value written as given (an update): a nested default with checks of its own
    * puts in nothing for a key the value leaves out, and checks only a value given, as dynamoose checks only the keys given.
    * `input`: a transformed container's input side, as an appended element is written before the transform. A
    * preprocess has none: its output, which it declares.
    */
-  asGiven(path: readonly Segment[], input?: boolean): StandardSchema | undefined;
+  asGiven: (path: readonly Segment[], input?: boolean) => StandardSchema | undefined;
   /** The field schema at `path` accepts null, so a null there takes the default, as in dynamoose. */
-  nullable(path: readonly Segment[]): boolean;
+  nullable: (path: readonly Segment[]) => boolean;
   /** The schema at `path` has its own checks or transform, so it can only judge a whole value: a partial write under it is refused. */
-  hasRule(path: readonly Segment[]): boolean;
+  hasRule: (path: readonly Segment[]) => boolean;
   /** `path` names a key of a record whose keys are optional (any key type but an enum or a literal), so it may be removed. */
-  isOptionalEntry(path: readonly Segment[]): boolean;
+  isOptionalEntry: (path: readonly Segment[]) => boolean;
   /** The DynamoDB scalar type a key attribute at `path` has, when the schema gives exactly one. */
-  keyType(path: readonly Segment[]): 'S' | 'N' | undefined;
-  describe(): Shape;
+  keyType: (path: readonly Segment[]) => 'S' | 'N' | undefined;
+  describe: () => Shape;
 }
 
 // The def shape differs per Zod type; this walker reads only the documented fields of each.

@@ -29,7 +29,7 @@ export const raw = {
       {removeUndefinedValues: true}
     );
   },
-  read(stored: StoredItem): Item {
+  read(this: void, stored: StoredItem): Item {
     return unmarshall(stored);
   }
 };

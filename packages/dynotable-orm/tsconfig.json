@@ -1,4 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["src", "tests", "equivalence", "benchmarks"]
+  "include": ["src", "tests", "equivalence", "benchmarks"],
+  "compilerOptions": {
+    // `@internal` members (Condition.toNode, the Retriever plumbing) take the Plan, whose types import Zod. The
+    // declaration build reads this file, not tsdown's dts options.
+    "stripInternal": true
+  }
 }
