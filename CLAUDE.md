@@ -7,7 +7,7 @@ pnpm workspace for `dynotable-orm` (core + `dynotable-orm/zod`, in `packages/dyn
 ```sh
 pnpm lint              # oxlint
 pnpm format            # oxfmt (pnpm check: verify only, as CI does)
-pnpm typecheck         # tsc --noEmit per package
+pnpm typecheck         # tsrs --noEmit per package (oxlint --type-aware also runs on tsrs)
 pnpm test              # unit + type tests, the snippet gate, the packed-tarball test; real network is blocked
 pnpm test:integration  # needs DynamoDB Local on 127.0.0.1:8000:
                        #   docker run --rm -p 8000:8000 amazon/dynamodb-local:3.3.2

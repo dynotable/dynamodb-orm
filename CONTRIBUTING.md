@@ -26,8 +26,8 @@ pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm check:package
 ```
 
 - `pnpm format` formats with oxfmt. `pnpm check` only verifies.
-- `pnpm lint` runs oxlint.
-- `pnpm typecheck` runs `tsc --noEmit` in each package.
+- `pnpm lint` runs oxlint, type-aware on tsrs.
+- `pnpm typecheck` runs `tsrs --noEmit` (the Rust port of the TypeScript 7 compiler) in each package.
 - `pnpm test` runs the unit and type tests, the snippet gate (every `ts` block in `README.md` and the
   migration guide compiles) and the packed-tarball test. Tests cannot reach the network.
 - `pnpm check:package` builds both packages and runs publint and attw.

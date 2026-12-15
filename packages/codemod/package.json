@@ -76,8 +76,9 @@
     "dynamoose": "4.2.0",
     "dynotable-orm": "workspace:*",
     "publint": "^0.3.14",
-    "tsdown": "^0.15.7",
-    "typescript": "^6.0.3",
+    "tsdown": "^0.23.9",
+    "tsrs": "7.1.0-rc.2",
+    "typescript": "^7.0.2",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"
   }

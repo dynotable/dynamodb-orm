@@ -1380,9 +1380,10 @@ function boundPaths(pattern: Node, prefix: string): string[] {
     });
   if (Node.isArrayBindingPattern(pattern))
     return pattern.getElements().flatMap((e, i) => {
-      if (!Node.isBindingElement(e) || e.getDotDotDotToken()) return [];
+      if (!Node.isBindingElement(e)) return [];
       const path = `${prefix}.${i}`;
-      return [path, ...boundPaths(e.getNameNode(), path)];
+      // jsdoc/require-param asks for an array's rest element too, at its index (an object's rest, it does not).
+      return e.getDotDotDotToken() ? [path] : [path, ...boundPaths(e.getNameNode(), path)];
     });
   return [];
 }

@@ -101,9 +101,10 @@
     "electrodb": "3.9.3",
     "fast-check": "^4.10.2",
     "publint": "^0.3.14",
-    "tsdown": "^0.15.7",
+    "tsdown": "^0.23.9",
+    "tsrs": "7.1.0-rc.2",
     "tsx": "^4.23.15",
-    "typescript": "^6.0.3",
+    "typescript": "^7.0.2",
     "vitest": "^4.0.0",
     "zod": "^4.0.0"
   }

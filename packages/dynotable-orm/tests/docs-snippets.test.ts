@@ -1,6 +1,6 @@
-import {readdirSync, readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {delimiter, join, relative, resolve} from 'node:path';
-import ts from 'typescript';
 import {describe, expect, it} from 'vitest';
 
 const pkgDir = join(import.meta.dirname, '..');
@@ -49,50 +49,66 @@ const fenceCount = (doc: string) =>
   readFileSync(resolve(root, doc), 'utf8').match(/^[ \t]*```(?:ts|typescript)[ \t]*$/gm)?.length ??
   0;
 
-// Each snippet is a virtual module inside the package, so `zod` and the SDK resolve from its node_modules.
-// The package's entry points resolve to its source, compiled with the package's own compiler options.
+// Each snippet is a file in a temporary directory inside the package, so `zod` and the SDK resolve from its
+// node_modules. The package's entry points resolve to its source, compiled with the package's own compiler options by
+// tsrs, as `pnpm typecheck` does. TypeScript 7 has no compiler API to load the snippets into.
 function compile(list: readonly Snippet[]): {compiled: number; errors: string[]} {
-  const config = ts.parseJsonConfigFileContent(
-    {
-      extends: './tsconfig.json',
-      files: [],
-      compilerOptions: {
-        moduleDetection: 'force',
-        paths: {
-          'dynotable-orm': ['./src/index.ts'],
-          'dynotable-orm/zod': ['./src/zod/index.ts'],
-          // dynamoose 4.2.0 from npm: the only dynamoose the docs compare against.
-          dynamoose: ['./node_modules/dynamoose/dist/index.d.ts']
+  const dir = realpathSync(mkdtempSync(join(pkgDir, '.docs-snippets-')));
+  try {
+    const files = new Map(list.map((s, i) => [join(dir, `snippet-${i}.ts`), s]));
+    for (const [file, s] of files) writeFileSync(file, s.code);
+    writeFileSync(
+      join(dir, 'tsconfig.json'),
+      JSON.stringify({
+        extends: '../tsconfig.json',
+        include: [],
+        files: [...files.keys()].map((f) => relative(dir, f)),
+        compilerOptions: {
+          moduleDetection: 'force',
+          paths: {
+            'dynotable-orm': ['../src/index.ts'],
+            'dynotable-orm/zod': ['../src/zod/index.ts'],
+            // dynamoose 4.2.0 from npm: the only dynamoose the docs compare against.
+            dynamoose: ['../node_modules/dynamoose/dist/index.d.ts']
+          }
         }
-      }
-    },
-    ts.sys,
-    pkgDir
-  );
-  const configErrors = config.errors.filter((d) => d.code !== 18002 && d.code !== 18003);
-  if (configErrors.length > 0)
-    throw new Error(ts.flattenDiagnosticMessageText(configErrors[0]!.messageText, '\n'));
+      })
+    );
+    let output: string;
+    try {
+      output = execFileSync(
+        join(pkgDir, 'node_modules/.bin/tsrs'),
+        ['-p', '.', '--pretty', 'false', '--listFiles'],
+        {cwd: dir, encoding: 'utf8'}
+      );
+    } catch (e) {
+      // Exit 1 or 2: diagnostics were reported. Anything else is a crash.
+      const {status, stdout} = e as {status?: number; stdout?: string};
+      if ((status !== 1 && status !== 2) || !stdout) throw e;
+      output = stdout;
+    }
 
-  const files = new Map(list.map((s, i) => [join(pkgDir, `__docs__/snippet-${i}.ts`), s]));
-  const host = ts.createCompilerHost(config.options);
-  const {fileExists, readFile, getSourceFile} = host;
-  host.fileExists = (f) => files.has(f) || fileExists(f);
-  host.readFile = (f) => files.get(f)?.code ?? readFile(f);
-  host.getSourceFile = (f, lang, ...rest) => {
-    const s = files.get(f);
-    return s ? ts.createSourceFile(f, s.code, lang) : getSourceFile(f, lang, ...rest);
-  };
-  const program = ts.createProgram([...files.keys()], config.options, host);
-
-  const errors = ts.getPreEmitDiagnostics(program).map((d) => {
-    const text = ts.flattenDiagnosticMessageText(d.messageText, '\n');
-    const s = d.file && files.get(d.file.fileName);
-    if (!s || d.start === undefined)
-      return d.file ? `${relative(root, d.file.fileName)}: ${text}` : text;
-    const {line} = d.file!.getLineAndCharacterOfPosition(d.start);
-    return `${s.doc}:${s.line + 1 + line}: ${text}`;
-  });
-  return {compiled: [...files.keys()].filter((f) => program.getSourceFile(f)).length, errors};
+    const listed = new Set<string>();
+    const diagnostics: Array<{file?: string; line?: number; text: string}> = [];
+    for (const line of output.split('\n')) {
+      const d = /^(.+)\((\d+),\d+\): error TS\d+: (.*)$/.exec(line);
+      const global = /^error TS\d+: (.*)$/.exec(line);
+      if (d) diagnostics.push({file: resolve(dir, d[1]!), line: Number(d[2]), text: d[3]!});
+      else if (global) diagnostics.push({text: global[1]!});
+      // A message chain continues on indented lines.
+      else if (/^\s/.test(line) && diagnostics.length > 0)
+        diagnostics.at(-1)!.text += `\n${line.trim()}`;
+      else if (line.startsWith('/')) listed.add(line);
+    }
+    const errors = diagnostics.map(({file, line, text}) => {
+      const s = file && files.get(file);
+      if (!s) return file ? `${relative(root, file)}: ${text}` : text;
+      return `${s.doc}:${s.line + line!}: ${text}`;
+    });
+    return {compiled: [...files.keys()].filter((f) => listed.has(f)).length, errors};
+  } finally {
+    rmSync(dir, {recursive: true, force: true});
+  }
 }
 
 describe('docs snippets', () => {

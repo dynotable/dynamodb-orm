@@ -45,6 +45,7 @@ export const ShopOrderModel = createOrderModel().extend({
    * The first of the ids, after the others are counted.
    * @param ids - which orders
    * @param ids.0
+   * @param ids.1
    * @param root1
    * @param root1.limit
    */
