@@ -11,6 +11,10 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
     # 24: the engines floor of the published packages; 26: .nvmrc.
     strategy:
       matrix:
@@ -26,7 +30,44 @@ jobs:
       - run: pnpm lint
       - run: pnpm check
       - run: pnpm typecheck
-      - run: pnpm test
+      - run: pnpm test:coverage
+      # Coverage change on pull requests, against the last push to main. Node 26 only: one report per package.
+      - name: Upload base coverage
+        if: github.ref == 'refs/heads/main' && matrix.node == 26
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-base
+          path: packages/*/coverage/coverage-summary.json
+          overwrite: true
+      - name: Download base coverage
+        if: github.event_name == 'pull_request' && matrix.node == 26
+        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
+        with:
+          name: coverage-base
+          path: coverage-base
+          branch: main
+          workflow: ci.yml
+          if_no_artifact_found: warn
+      - name: Report coverage (dynotable-orm)
+        if: matrix.node == 26
+        uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
+        with:
+          name: dynotable-orm
+          working-directory: packages/dynotable-orm
+          file-coverage-mode: none
+          json-summary-compare-path: ${{ hashFiles('coverage-base/dynotable-orm/coverage/coverage-summary.json') != '' && '../../coverage-base/dynotable-orm/coverage/coverage-summary.json' || '' }}
+          # A pull request from a fork gets a read-only token: the report goes to the job summary only.
+          comment-on: ${{ github.event.pull_request.head.repo.fork && 'none' || 'pr' }}
+      - name: Report coverage (dynotable-orm-codemod)
+        if: matrix.node == 26
+        uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
+        with:
+          name: dynotable-orm-codemod
+          working-directory: packages/codemod
+          file-coverage-mode: none
+          json-summary-compare-path: ${{ hashFiles('coverage-base/codemod/coverage/coverage-summary.json') != '' && '../../coverage-base/codemod/coverage/coverage-summary.json' || '' }}
+          # A pull request from a fork gets a read-only token: the report goes to the job summary only.
+          comment-on: ${{ github.event.pull_request.head.repo.fork && 'none' || 'pr' }}
       - run: pnpm check:package
       # The gate's verdict tests, so a push to main runs them too (the timed gate runs on pull requests only).
       - run: pnpm test:bench

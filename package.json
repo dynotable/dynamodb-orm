@@ -9,6 +9,7 @@
   "scripts": {
     "build": "pnpm -r build",
     "test": "pnpm -r test",
+    "test:coverage": "pnpm -r test:coverage",
     "test:integration": "pnpm -r test:integration",
     "lint": "oxlint packages",
     "format": "oxfmt",

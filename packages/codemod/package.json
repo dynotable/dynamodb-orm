@@ -62,6 +62,7 @@
     "build": "tsdown",
     "prepack": "pnpm build",
     "test": "pnpm --filter dynotable-orm build && vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:integration": "pnpm --filter dynotable-orm build && vitest run --config vitest.integration.config.ts",
     "typecheck": "pnpm --filter dynotable-orm build && tsc --noEmit",
     "check:package": "publint && attw --pack . --profile node16"
@@ -73,6 +74,7 @@
     "@arethetypeswrong/cli": "^0.18.2",
     "@aws-sdk/client-dynamodb": "^3.1159.0",
     "@types/node": "^26.2.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "dynamoose": "4.2.0",
     "dynotable-orm": "workspace:*",
     "publint": "^0.3.14",

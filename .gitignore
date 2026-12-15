@@ -7,3 +7,4 @@ packages/codemod/tests/.work-*/
 packages/dynotable-orm/equivalence/local/summary.md
 packages/dynotable-orm/.docs-snippets-*/
 .vitest/
+coverage/
