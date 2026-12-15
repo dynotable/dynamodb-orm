@@ -16,7 +16,7 @@ const entry = (name: string, file: string): UserConfig => ({
   // The scripts run .bench/bench.js.
   fixedExtension: false,
   // Every package, and this lib's dist, load at run time; only the benchmark's own sources are bundled.
-  external: [/^[^./]/]
+  deps: {neverBundle: [/^[^./]/]}
 });
 
 // An array of configs: tsdown builds each one; its defineConfig() types do not take an array.
