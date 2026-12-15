@@ -72,8 +72,8 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.2",
-    "@aws-sdk/client-dynamodb": "^3.1159.0",
-    "@types/node": "^26.2.0",
+    "@aws-sdk/client-dynamodb": "^3.1186.0",
+    "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
     "dynamoose": "4.2.0",
     "dynotable-orm": "workspace:*",
