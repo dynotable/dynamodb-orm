@@ -11,7 +11,7 @@
     "test": "pnpm -r test",
     "test:coverage": "pnpm -r test:coverage",
     "test:integration": "pnpm -r test:integration",
-    "lint": "oxlint packages",
+    "lint": "oxlint --type-aware packages",
     "format": "oxfmt",
     "check": "oxfmt --check",
     "typecheck": "pnpm -r typecheck",

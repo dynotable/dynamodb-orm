@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["packages/codemod/tests/fixtures/**"],
+  "rules": {
+    "typescript/unbound-method": ["warn", {"ignoreStatic": true}]
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test-d.ts"],
+      "rules": {
+        "typescript/no-meaningless-void-operator": "off",
+        "typescript/no-floating-promises": "off"
+      }
+    }
+  ]
+}
