@@ -515,15 +515,6 @@ function getModelDeclaration(ref: Node): Node | undefined {
   return (symbol?.isAlias() ? symbol.getAliasedSymbol() : symbol)?.getDeclarations()[0];
 }
 
-/** A call of dynamoose's `model`, as `dynamoose.model(…)` or an imported `model(…)`. */
-function isModelCall(node: Node): boolean {
-  const callee = Node.isCallExpression(node) ? node.getExpression() : undefined;
-  const name = Node.isPropertyAccessExpression(callee) ? callee.getNameNode() : callee;
-  const symbol = name?.getSymbol();
-  const target = symbol?.isAlias() ? symbol.getAliasedSymbol() : symbol;
-  return target?.getName() === 'model' && fromDynamoose(target);
-}
-
 /** The symbol an identifier refers to as a value: a shorthand property (`{x}`) refers to the variable, not the key. */
 function getValueSymbol(id: Node): ts.Symbol | undefined {
   const parent = id.getParent();

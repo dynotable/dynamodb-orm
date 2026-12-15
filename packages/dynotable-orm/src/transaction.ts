@@ -97,6 +97,8 @@ async function run(
   items: ReadonlyArray<TransactWriteItem | Promise<TransactWriteItem>>,
   options: TransactionOptions = {}
 ): Promise<TransactWriteItemsCommandInput | void> {
+  // A false positive: `items` mixes values and promises, and the rule sees only the values.
+  // oxlint-disable-next-line typescript/await-thenable
   const TransactItems = await Promise.all(items);
   check(TransactItems);
   const input: TransactWriteItemsCommandInput = {TransactItems};

@@ -32,6 +32,7 @@ describe('extend()', () => {
         return `${this.name}:${id}`;
       }
     });
+    // oxlint-disable-next-line typescript/unbound-method -- the test passes the method unbound
     expect(['a', 'b'].map(M.label)).toEqual(['Items:a', 'Items:b']);
   });
 

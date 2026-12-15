@@ -271,7 +271,7 @@ describe('Condition', () => {
   it('runs the field transform and then the whole-item hook on a top-level value', () => {
     const hooked = planOf(schema, {
       hashKey: 'id',
-      set: (item) => ('status' in item ? {status: `${item.status}!`} : item)
+      set: (item) => ('status' in item ? {status: `${String(item.status)}!`} : item)
     });
     const c = new Condition().where('email').eq('A@B.COM').where('status').eq('paid');
     expect(render(c, hooked).ExpressionAttributeValues).toStrictEqual({

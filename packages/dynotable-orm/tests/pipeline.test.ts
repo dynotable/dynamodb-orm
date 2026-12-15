@@ -220,7 +220,7 @@ describe('toStoredItem', () => {
   });
 
   describe('never changes the caller input', () => {
-    it('when keys are dropped, timestamps held aside and defaults applied', () => {
+    it('when keys are dropped, timestamps held aside and defaults applied', async () => {
       const schema = z.object({
         id: z.string(),
         state: z.string().default('new'),
@@ -242,7 +242,7 @@ describe('toStoredItem', () => {
       };
       const before = structuredClone(input);
 
-      toStoredItem(plan, input, create);
+      await toStoredItem(plan, input, create);
       expect(input).toStrictEqual(before);
     });
 
@@ -294,7 +294,7 @@ describe('toStoredItem', () => {
       expect(input).toStrictEqual({id: 'x', meta: {a: 1}, frozen: {b: 2}});
       expect(Object.isFrozen(input.frozen)).toBe(false);
     });
-    it('when the hook changes a byte view other than a Uint8Array', () => {
+    it('when the hook changes a byte view other than a Uint8Array', async () => {
       const set = (item: Record<string, any>) => {
         item.words[0] = 9;
         item.view.setUint8(0, 9);
@@ -306,7 +306,7 @@ describe('toStoredItem', () => {
       });
       const input = {id: 'x', words: new Uint16Array([1]), view: new DataView(new ArrayBuffer(1))};
 
-      toStoredItem(plan, input, create);
+      await toStoredItem(plan, input, create);
       expect(input.words[0]).toBe(1);
       expect(input.view.getUint8(0)).toBe(0);
     });
