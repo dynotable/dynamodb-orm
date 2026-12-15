@@ -1,3 +1,5 @@
+import type {AttributeValue} from '@aws-sdk/client-dynamodb';
+import {runInNewContext} from 'node:vm';
 import {describe, expect, it} from 'vitest';
 import {
   MarshallError,
@@ -8,6 +10,21 @@ import {
 } from '../src/marshall.js';
 
 const bytes = Uint8Array.of(1, 2);
+
+/** Runs `fn` while Object.prototype has an enumerable key. */
+function polluted<T>(fn: () => T): T {
+  Object.defineProperty(Object.prototype, 'polluted', {
+    value: {S: 'p'},
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+  try {
+    return fn();
+  } finally {
+    delete (Object.prototype as Record<string, unknown>).polluted;
+  }
+}
 
 describe('marshallValue', () => {
   it('converts every supported type', () => {
@@ -173,19 +190,15 @@ describe('unmarshallValue', () => {
   });
 
   it('reads only own attributes when Object.prototype has an enumerable key', () => {
-    Object.defineProperty(Object.prototype, 'polluted', {
-      value: {S: 'p'},
-      enumerable: true,
-      configurable: true,
-      writable: true
-    });
-    let out: Record<string, unknown>;
-    try {
-      out = unmarshallItem({a: {S: 'x'}, m: {M: {b: {N: '1'}}}});
-    } finally {
-      delete (Object.prototype as Record<string, unknown>).polluted;
-    }
+    const out = polluted(() => unmarshallItem({a: {S: 'x'}, m: {M: {b: {N: '1'}}}}));
     expect(Object.keys(out)).toEqual(['a', 'm']);
     expect(Object.keys(out.m as object)).toEqual(['b']);
+  });
+
+  it("reads only own attributes of a stored item whose realm's Object.prototype has an enumerable key", () => {
+    const stored = runInNewContext(
+      "Object.prototype.polluted = {S: 'p'}; ({a: {S: 'x'}})"
+    ) as Record<string, AttributeValue>;
+    expect(unmarshallItem(stored)).toStrictEqual({a: 'x'});
   });
 });

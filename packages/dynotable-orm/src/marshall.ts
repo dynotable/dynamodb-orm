@@ -17,7 +17,7 @@ export class MarshallError extends Error {
 
 // Errors are raised without a path; each container prepends its segment while the error unwinds,
 // so the happy path never builds one.
-function at(e: unknown, segment: PathSegment): unknown {
+export function at(e: unknown, segment: PathSegment): unknown {
   if (e instanceof MarshallError) {
     e.path.unshift(segment);
     e.message = `${e.reason} at ${formatPath(e.path)}`;
@@ -156,6 +156,19 @@ function fromN(s: string): number | bigint {
   }
 }
 
+// Object.prototype has no enumerable key. Read once per call, not per object.
+export function prototypeClean(): boolean {
+  for (const _ in {}) return false;
+  return true;
+}
+
+/**
+ * A for…in on an object with prototype `proto` visits its own keys only: null, or this realm's Object.prototype while
+ * it is clean. Another realm's Object.prototype is not checked, so it does not count.
+ */
+export const forInIsOwn = (proto: unknown, clean: boolean) =>
+  proto === null || (clean && proto === Object.prototype);
+
 function fromList(list: AttributeValue[]): unknown[] {
   const out: unknown[] = [];
   let i = 0;
@@ -181,15 +194,9 @@ function fromMap(map: Record<string, AttributeValue>): Record<string, unknown> {
   return out;
 }
 
-// No enumerable key on Object.prototype, so a for…in on a plain object visits only its own keys.
-function prototypeClean(): boolean {
-  for (const _ in {}) return false;
-  return true;
-}
-
 /** `fromMap`, with for…in on the top-level keys: faster than Object.keys on a wide item. */
 export function unmarshallItem(map: Record<string, AttributeValue>): Record<string, unknown> {
-  if (!prototypeClean()) return fromMap(map);
+  if (!forInIsOwn(Object.getPrototypeOf(map), prototypeClean())) return fromMap(map);
   const out: Record<string, unknown> = {};
   let key = '';
   try {
@@ -207,32 +214,57 @@ export function unmarshallItem(map: Record<string, AttributeValue>): Record<stri
 const toBuffer = (b: Uint8Array) =>
   Buffer.isBuffer(b) ? b : Buffer.from(b.buffer, b.byteOffset, b.byteLength);
 
-export function unmarshallValue(av: AttributeValue): unknown {
-  // A stored value has one tag; for…in reads it in one lookup, where a test per tag reads up to ten.
+export type Tag = 'S' | 'N' | 'BOOL' | 'NULL' | 'M' | 'L' | 'SS' | 'NS' | 'B' | 'BS';
+
+/**
+ * The tag a stored value is read by: the first key, in for…in order, that is a tag and holds a value. A stored value
+ * has one tag; for…in finds it in one lookup, where a test per tag reads up to ten.
+ */
+export function tagOf(av: AttributeValue): Tag | undefined {
   for (const tag in av) {
-    const v: unknown = av[tag as keyof AttributeValue];
-    if (v === undefined) continue;
+    if (av[tag as Tag] === undefined) continue;
     switch (tag) {
       case 'S':
-      case 'BOOL':
-        return v;
       case 'N':
-        return fromN(v as string);
+      case 'BOOL':
       case 'NULL':
-        return null;
       case 'M':
-        return fromMap(v as Record<string, AttributeValue>);
       case 'L':
-        return fromList(v as AttributeValue[]);
       case 'SS':
-        return new Set(v as string[]);
       case 'NS':
-        return new Set((v as string[]).map(fromN));
       case 'B':
-        return toBuffer(v as Uint8Array);
       case 'BS':
-        return new Set((v as Uint8Array[]).map(toBuffer));
+        return tag;
     }
   }
-  throw new MarshallError(`unsupported attribute value with keys [${Object.keys(av).join(', ')}]`);
+  return undefined;
+}
+
+export function unmarshallValue(av: AttributeValue): unknown {
+  switch (tagOf(av)) {
+    case 'S':
+      return av.S;
+    case 'BOOL':
+      return av.BOOL;
+    case 'N':
+      return fromN(av.N!);
+    case 'NULL':
+      return null;
+    case 'M':
+      return fromMap(av.M!);
+    case 'L':
+      return fromList(av.L!);
+    case 'SS':
+      return new Set(av.SS);
+    case 'NS':
+      return new Set(av.NS!.map(fromN));
+    case 'B':
+      return toBuffer(av.B!);
+    case 'BS':
+      return new Set(av.BS!.map(toBuffer));
+    default:
+      throw new MarshallError(
+        `unsupported attribute value with keys [${Object.keys(av).join(', ')}]`
+      );
+  }
 }
