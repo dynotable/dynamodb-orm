@@ -77,7 +77,7 @@
     "dynotable-orm": "workspace:*",
     "publint": "^0.3.14",
     "tsdown": "^0.15.7",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"
   }
