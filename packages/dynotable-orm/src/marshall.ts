@@ -167,11 +167,33 @@ function fromList(list: AttributeValue[]): unknown[] {
   return out;
 }
 
-export function unmarshallItem(map: Record<string, AttributeValue>): Record<string, unknown> {
+function fromMap(map: Record<string, AttributeValue>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   let key = '';
   try {
     for (key of Object.keys(map)) {
+      guardKey(key);
+      out[key] = unmarshallValue(map[key]!);
+    }
+  } catch (e) {
+    throw at(e, key);
+  }
+  return out;
+}
+
+// No enumerable key on Object.prototype, so a for…in on a plain object visits only its own keys.
+function prototypeClean(): boolean {
+  for (const _ in {}) return false;
+  return true;
+}
+
+/** `fromMap`, with for…in on the top-level keys: faster than Object.keys on a wide item. */
+export function unmarshallItem(map: Record<string, AttributeValue>): Record<string, unknown> {
+  if (!prototypeClean()) return fromMap(map);
+  const out: Record<string, unknown> = {};
+  let key = '';
+  try {
+    for (key in map) {
       guardKey(key);
       out[key] = unmarshallValue(map[key]!);
     }
@@ -186,15 +208,31 @@ const toBuffer = (b: Uint8Array) =>
   Buffer.isBuffer(b) ? b : Buffer.from(b.buffer, b.byteOffset, b.byteLength);
 
 export function unmarshallValue(av: AttributeValue): unknown {
-  if (av.S !== undefined) return av.S;
-  if (av.N !== undefined) return fromN(av.N);
-  if (av.BOOL !== undefined) return av.BOOL;
-  if (av.NULL !== undefined) return null;
-  if (av.M !== undefined) return unmarshallItem(av.M);
-  if (av.L !== undefined) return fromList(av.L);
-  if (av.SS !== undefined) return new Set(av.SS);
-  if (av.NS !== undefined) return new Set(av.NS.map(fromN));
-  if (av.B !== undefined) return toBuffer(av.B);
-  if (av.BS !== undefined) return new Set(av.BS.map(toBuffer));
+  // A stored value has one tag; for…in reads it in one lookup, where a test per tag reads up to ten.
+  for (const tag in av) {
+    const v: unknown = av[tag as keyof AttributeValue];
+    if (v === undefined) continue;
+    switch (tag) {
+      case 'S':
+      case 'BOOL':
+        return v;
+      case 'N':
+        return fromN(v as string);
+      case 'NULL':
+        return null;
+      case 'M':
+        return fromMap(v as Record<string, AttributeValue>);
+      case 'L':
+        return fromList(v as AttributeValue[]);
+      case 'SS':
+        return new Set(v as string[]);
+      case 'NS':
+        return new Set((v as string[]).map(fromN));
+      case 'B':
+        return toBuffer(v as Uint8Array);
+      case 'BS':
+        return new Set((v as Uint8Array[]).map(toBuffer));
+    }
+  }
   throw new MarshallError(`unsupported attribute value with keys [${Object.keys(av).join(', ')}]`);
 }

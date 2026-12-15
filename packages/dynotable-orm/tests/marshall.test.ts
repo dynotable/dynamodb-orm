@@ -171,4 +171,21 @@ describe('unmarshallValue', () => {
     const stored = JSON.parse('{"__proto__": {"M": {"x": {"N": "1"}}}}');
     expect(() => unmarshallItem(stored)).toThrow(MarshallError);
   });
+
+  it('reads only own attributes when Object.prototype has an enumerable key', () => {
+    Object.defineProperty(Object.prototype, 'polluted', {
+      value: {S: 'p'},
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+    let out: Record<string, unknown>;
+    try {
+      out = unmarshallItem({a: {S: 'x'}, m: {M: {b: {N: '1'}}}});
+    } finally {
+      delete (Object.prototype as Record<string, unknown>).polluted;
+    }
+    expect(Object.keys(out)).toEqual(['a', 'm']);
+    expect(Object.keys(out.m as object)).toEqual(['b']);
+  });
 });
