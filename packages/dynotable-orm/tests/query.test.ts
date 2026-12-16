@@ -63,6 +63,17 @@ describe('the request', () => {
         ExpressionAttributeValues: {':qhv': {S: 'x'}, ':qrv_1': {N: '1'}, ':qrv_2': {N: '3'}}
       }
     ]);
+    expect(
+      await request((M) => M.query('status').eq('a').where('at').beginsWith('2026'))
+    ).toStrictEqual([
+      {
+        TableName: 'Q',
+        IndexName: 'status-at',
+        KeyConditionExpression: '#qha = :qhv AND begins_with (#qra, :qrv)',
+        ExpressionAttributeNames: {'#qha': 'status', '#qra': 'at'},
+        ExpressionAttributeValues: {':qhv': {S: 'a'}, ':qrv': {S: '2026'}}
+      }
+    ]);
   });
 
   it('numbers the filter as dynamoose does, counting the moved key condition', async () => {
