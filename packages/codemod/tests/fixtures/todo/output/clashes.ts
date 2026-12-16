@@ -8,24 +8,23 @@ export const ThenModel = createOrderModel();
 // then() may return another model's item: save() cannot tell which table to write.
 export async function chained() {
   const item = await OrderModel.get({id: 'a'}).then(() => ThenModel.get({id: 'a'}));
-  // TODO(dynotable-orm-codemod): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
+  // TODO(dynotable-orm-codemod): save(): only x.save() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, is converted, to M.create(x, {overwrite: true}), plus keepCreatedAt: true for an item that was read
   await item.save();
 }
 
-// save() writes to the table of a model it can name for sure, else it gets a TODO: an item from destructuring
-// (a default can be another model's item), a loop, a fallback between two reads, or a let.
+// save() writes to the table of a model it can name for sure, else it gets a TODO: a default of another model, a
+// let set to another model, or an item that is new on one path and read on another (keepCreatedAt differs).
 export async function untraced(id: string) {
   const [first = new ThenModel({id})] = await OrderModel.query('status').eq('open').exec();
-  // TODO(dynotable-orm-codemod): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
+  // TODO(dynotable-orm-codemod): save(): only x.save() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, is converted, to M.create(x, {overwrite: true}), plus keepCreatedAt: true for an item that was read
   await first.save();
-  for (const each of await OrderModel.scan().exec()) // TODO(dynotable-orm-codemod): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
-  await each.save();
-  const either = (await OrderModel.get({id})) ?? (await OrderModel.get({id: `${id}-copy`}));
-  // TODO(dynotable-orm-codemod): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
-  await either!.save();
+  let mixed = new OrderModel({id, status: 'open', total: 0});
+  if (id) mixed = await OrderModel.get({id});
+  // TODO(dynotable-orm-codemod): save(): x is a new item on one path and a read item on another: use M.create(x, {overwrite: true}), plus keepCreatedAt: true where x was read
+  await mixed.save();
   let later = await OrderModel.get({id});
   later = await ThenModel.get({id});
-  // TODO(dynotable-orm-codemod): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
+  // TODO(dynotable-orm-codemod): save(): only x.save() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, is converted, to M.create(x, {overwrite: true}), plus keepCreatedAt: true for an item that was read
   await later.save();
 }
 

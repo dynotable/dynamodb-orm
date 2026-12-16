@@ -10,14 +10,14 @@ export async function chained() {
   await item.save();
 }
 
-// save() writes to the table of a model it can name for sure, else it gets a TODO: an item from destructuring
-// (a default can be another model's item), a loop, a fallback between two reads, or a let.
+// save() writes to the table of a model it can name for sure, else it gets a TODO: a default of another model, a
+// let set to another model, or an item that is new on one path and read on another (keepCreatedAt differs).
 export async function untraced(id: string) {
   const [first = new ThenModel({id})] = await OrderModel.query('status').eq('open').exec();
   await first.save();
-  for (const each of await OrderModel.scan().exec()) await each.save();
-  const either = (await OrderModel.get({id})) ?? (await OrderModel.get({id: `${id}-copy`}));
-  await either!.save();
+  let mixed = new OrderModel({id, status: 'open', total: 0});
+  if (id) mixed = await OrderModel.get({id});
+  await mixed.save();
   let later = await OrderModel.get({id});
   later = await ThenModel.get({id});
   await later.save();

@@ -24,7 +24,7 @@ import {
   unwrap
 } from './context.js';
 import {isDynamooseBinding, localName, refsInFile, takenMessage} from './imports.js';
-import {isItem, isProvenModel, PROVEN, provenTable, saveOrigin} from './provenance.js';
+import {isItem, isProvenModel, PROVEN, provenTable} from './provenance.js';
 
 const ITEM_FILE = /[\\/]dist[\\/]Item\.d\.ts$/;
 
@@ -119,14 +119,15 @@ export function transformModels(ctx: Context): void {
     ) {
       itemDelete(ctx, pa, call, receiver);
     } else if (name === 'withDefaults' && call && call.getArguments().length === 0) {
-      const model = provenTable(ctx, receiver)?.model;
-      if (model && isStableReference(model, call))
-        ctx.replace(call, () => `${model.getText()}.withDefaults(${ctx.text(receiver)})`);
-      else
-        ctx.todo(
-          call,
-          `withDefaults(): only x.withDefaults() on ${PROVEN}, is converted, to M.withDefaults(x)`
-        );
+      itemCall(
+        ctx,
+        pa,
+        call,
+        receiver,
+        provenTable(ctx, receiver)?.model,
+        'M.withDefaults(x)',
+        (model) => `${model}.withDefaults(${ctx.text(receiver)})`
+      );
     } else if (name === 'conformToSchema' && call) fromStored(ctx, call, receiver);
     else if (
       name === 'get' &&
@@ -457,8 +458,8 @@ function isAwaited(node: Node): boolean {
 }
 
 /**
- * `x.save()` → `M.create(x, {overwrite: true})`, plus `keepCreatedAt` when `x` was read. `x?.save()` keeps its
- * stop at `undefined` and `null`.
+ * `x.save()` → `M.create(x, {overwrite: true})`, plus `keepCreatedAt` when `x` was read. A new item stores no
+ * `createdAt` with `keepCreatedAt`, so an `x` that is new on one path and read on another gets a TODO.
  */
 function save(
   ctx: Context,
@@ -466,52 +467,72 @@ function save(
   call: CallExpression,
   receiver: Node
 ): void {
-  const origin = call.getArguments().length === 0 ? saveOrigin(unwrap(receiver), call) : undefined;
-  // The model is named again at the call: it must still be the model the item came from.
-  if (!origin || !isProvenModel(ctx, origin.model) || !isStableReference(origin.model, call)) {
-    ctx.todo(
+  const proof = call.getArguments().length === 0 ? provenTable(ctx, receiver) : undefined;
+  if (proof?.values === 'mixed')
+    return ctx.todo(
       call,
-      'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read'
+      'save(): x is a new item on one path and a read item on another: use M.create(x, {overwrite: true}), plus keepCreatedAt: true where x was read'
     );
-    return;
-  }
-  // An optional chain before `.save` (`a?.b.save()`) also stops at `undefined`.
-  const optional = ts.isOptionalChain(pa.compilerNode);
-  if (optional && (!pa.hasQuestionDotToken() || !isRepeatable(receiver) || continuesChain(call))) {
-    ctx.todo(
-      call,
-      'x?.save(): only a variable, a property or a literal index at the end of the chain is converted, to (x == null ? undefined : M.create(x, …))'
-    );
-    return;
-  }
   const item = unwrap(receiver);
   // The receiver as written, so a non-null assertion (`stored!.save()`) stays.
   const value = Node.isNewExpression(item) ? item.getArguments()[0] : receiver;
-  const options = origin.read ? '{overwrite: true, keepCreatedAt: true}' : '{overwrite: true}';
-  const create = () =>
-    `${origin.model.getText()}.create(${value ? ctx.text(value) : '{}'}, ${options})`;
-  ctx.replace(call, optional ? () => guarded(ctx.text(receiver), create()) : create);
+  const options =
+    proof?.values === 'read' ? '{overwrite: true, keepCreatedAt: true}' : '{overwrite: true}';
+  itemCall(
+    ctx,
+    pa,
+    call,
+    receiver,
+    proof?.model,
+    'M.create(x, {overwrite: true}), plus keepCreatedAt: true for an item that was read',
+    (model) => `${model}.create(${value ? ctx.text(value) : '{}'}, ${options})`
+  );
 }
 
-/** `x.delete()` → `M.delete(x)`: the model reads the key fields of the item. `x?.delete()` keeps its stop. */
+/** `x.delete()` → `M.delete(x)`: the model reads the key fields of the item. */
 function itemDelete(
   ctx: Context,
   pa: PropertyAccessExpression,
   call: CallExpression,
   receiver: Node
 ): void {
-  const model = provenTable(ctx, receiver)?.model;
+  itemCall(
+    ctx,
+    pa,
+    call,
+    receiver,
+    provenTable(ctx, receiver)?.model,
+    'M.delete(x)',
+    (model) => `${model}.delete(${ctx.text(receiver)})`
+  );
+}
+
+/**
+ * `x.m()` → `to(M)`, on an item of model `M`; `x?.m()` keeps its stop at `undefined` and `null`. A call gets a TODO
+ * that names `target` when no model is proven or the model's name means another binding at the call, and another
+ * when an optional chain goes on past it.
+ */
+function itemCall(
+  ctx: Context,
+  pa: PropertyAccessExpression,
+  call: CallExpression,
+  receiver: Node,
+  model: Node | undefined,
+  target: string,
+  to: (model: string) => string
+): void {
+  const m = pa.getName();
+  if (!model || !isStableReference(model, call))
+    return ctx.todo(call, `${m}(): only x.${m}() on ${PROVEN}, is converted, to ${target}`);
+  // An optional chain before `.m` (`a?.b.m()`) also stops at `undefined`.
   const optional = ts.isOptionalChain(pa.compilerNode);
-  if (
-    !model ||
-    !isStableReference(model, call) ||
-    (optional && (!pa.hasQuestionDotToken() || !isRepeatable(receiver) || continuesChain(call)))
-  ) {
-    ctx.todo(call, `delete(): only x.delete() on ${PROVEN}, is converted, to M.delete(x)`);
-    return;
-  }
-  const remove = () => `${model.getText()}.delete(${ctx.text(receiver)})`;
-  ctx.replace(call, optional ? () => guarded(ctx.text(receiver), remove()) : remove);
+  if (optional && (!pa.hasQuestionDotToken() || !isRepeatable(receiver) || continuesChain(call)))
+    return ctx.todo(
+      call,
+      `x?.${m}(): only a variable, a property or a literal index at the end of the chain is converted`
+    );
+  const text = () => to(model.getText());
+  ctx.replace(call, optional ? () => guarded(ctx.text(receiver), text()) : text);
 }
 
 /** A variable bound by destructuring (`const {a} = item`): a field of the value, not the value itself. */

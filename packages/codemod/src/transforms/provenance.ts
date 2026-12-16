@@ -25,50 +25,63 @@ import {
 const READS = new Set(['get', 'query', 'scan', 'batchGet']);
 // A model's own read helper wrapping get: `findGet`, `strictGet`.
 const isRead = (name: string) => READS.has(name) || /^[a-z]\w*Get$/.test(name);
-/** The items `assignedModel` proves the model of, as the TODO messages name them. */
+/** The items `provenTable` proves the model of, as the TODO messages name them. */
 export const PROVEN =
   'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call this run converts, and M not changed in this file';
 
+/** The model of a proven item, and whether its values were made (`new M(…)`), read, or both on different paths. */
+export interface Proof {
+  model: Node;
+  values: 'new' | 'read' | 'mixed';
+}
+
 /** The model whose table an item comes from, for a rewrite that names it. `undefined`: nothing proves one. */
-export function provenTable(ctx: Context, item: Node): {model: Node} | undefined {
-  const model = assignedModel(ctx, item);
-  return model && {model};
+export function provenTable(ctx: Context, item: Node): Proof | undefined {
+  const origins = itemOrigins(ctx, item);
+  if (!origins) return undefined;
+  const read = origins.filter((o) => o.read).length;
+  return {
+    model: origins[0].model,
+    values: read === 0 ? 'new' : read === origins.length ? 'read' : 'mixed'
+  };
 }
 
 /** True when a value looks like a dynamoose item, by a best guess at what made or read it. It names no table. */
 export const isItem = (node: Node): boolean => originOf(node) !== undefined;
 
 /**
- * The model an item proves it belongs to, for a rewrite that names that model: `new M(…)`, an item read by `M.get`
- * or taken from a list read, or for a variable, the one model (the same binding) of every value it can hold: what
- * its declaration binds, and each plain `x = …` in its own function. Any other write (destructuring, a loop head,
- * a compound assignment, a write in another function) and a helper's read prove nothing: a wrong guess writes to
- * another table.
+ * The origins of every value an item can hold, all of one model (the same binding): `new M(…)`, an item read by
+ * `M.get` or taken from a list read, or for a variable, what its declaration binds and each plain `x = …` in its own
+ * function. Any other write (destructuring, a loop head, a compound assignment, a write in another function) and a
+ * helper's read prove nothing: a wrong guess writes to another table.
  */
-function assignedModel(ctx: Context, node: Node): Node | undefined {
+function itemOrigins(ctx: Context, node: Node): Origin[] | undefined {
   const n = unwrap(node);
-  if (!Node.isIdentifier(n)) return modelOf(ctx, n, {isList: false});
+  if (!Node.isIdentifier(n)) {
+    const origin = provenOrigin(ctx, n, {isList: false});
+    return origin && [origin];
+  }
   const symbol = n.getSymbol();
   const decl = symbol?.getValueDeclaration();
   if (!symbol || (!Node.isVariableDeclaration(decl) && !Node.isBindingElement(decl)))
     return undefined;
   const bound = getBoundModels(ctx, decl);
   if (!bound) return undefined;
-  const {models, scope} = bound;
+  const {origins, scope} = bound;
   for (const id of n.getSourceFile().getDescendantsOfKind(SyntaxKind.Identifier)) {
     if (id === decl.getNameNode() || getValueSymbol(id) !== symbol.compilerSymbol) continue;
     const write = findWrite(id);
     if (write === undefined) continue;
     if (write === false || functionOf(write) !== functionOf(decl)) return undefined;
-    models.push(modelOf(ctx, write.getRight(), {isList: false}));
+    origins.push(provenOrigin(ctx, write.getRight(), {isList: false}));
   }
-  const [first] = models;
-  if (!first || models.some((m) => !m || !isSameModel(m, first))) return undefined;
-  return isProvenModel(ctx, first, scope) ? first : undefined;
+  const [first] = origins;
+  if (!first || origins.some((o) => !o || !isSameModel(o.model, first.model))) return undefined;
+  return isProvenModel(ctx, first.model, scope) ? (origins as Origin[]) : undefined;
 }
 
 /**
- * The models of the items a variable holds where it is declared, and the scope it lives in: its initializer, an
+ * The origins of the items a variable holds where it is declared, and the scope it lives in: its initializer, an
  * element of the list a `for…of` reads, or an element `[x]` of the list an array pattern reads, with its default.
  * `undefined` for a parameter, a `for…in` key, an object pattern, a nested pattern and a rest element: what they
  * hold is a field or a part of an item, not an item of the model that read it.
@@ -76,7 +89,7 @@ function assignedModel(ctx: Context, node: Node): Node | undefined {
 function getBoundModels(
   ctx: Context,
   decl: VariableDeclaration | BindingElement
-): {models: (Node | undefined)[]; scope: Node} | undefined {
+): {origins: (Origin | undefined)[]; scope: Node} | undefined {
   if (Node.isBindingElement(decl)) {
     const pattern = decl.getParentOrThrow();
     const variable = pattern.getParent();
@@ -90,17 +103,17 @@ function getBoundModels(
     )
       return undefined;
     const fallback = decl.getInitializer();
-    const models = [modelOf(ctx, list, {isList: true})];
-    if (fallback) models.push(modelOf(ctx, fallback, {isList: false}));
-    return {models, scope: scopeOfBinding(variable)};
+    const origins = [provenOrigin(ctx, list, {isList: true})];
+    if (fallback) origins.push(provenOrigin(ctx, fallback, {isList: false}));
+    return {origins, scope: scopeOfBinding(variable)};
   }
   const head = decl.getParentOrThrow().getParent();
   if (Node.isForInStatement(head)) return undefined;
   const scope = scopeOfBinding(decl);
   if (Node.isForOfStatement(head))
-    return {models: [modelOf(ctx, head.getExpression(), {isList: true})], scope};
+    return {origins: [provenOrigin(ctx, head.getExpression(), {isList: true})], scope};
   const init = decl.getInitializer();
-  return {models: init ? [modelOf(ctx, init, {isList: false})] : [], scope};
+  return {origins: init ? [provenOrigin(ctx, init, {isList: false})] : [], scope};
 }
 
 /**
@@ -117,14 +130,14 @@ function scopeOfBinding(decl: VariableDeclaration): Node {
 }
 
 /**
- * The model whose table a value comes from: `new M(…)`, or a read `provenRead` gives, an item or a list as asked,
- * with M a model `isProvenModel` accepts.
+ * Where a value comes from: `new M(…)`, or a read `provenRead` gives, an item or a list as asked, with M a model
+ * `isProvenModel` accepts.
  */
-function modelOf(ctx: Context, value: Node, {isList}: {isList: boolean}): Node | undefined {
+function provenOrigin(ctx: Context, value: Node, {isList}: {isList: boolean}): Origin | undefined {
   const n = unwrap(value);
   const origin = Node.isNewExpression(n) ? newOrigin(n) : provenRead(n);
   return origin && !!origin.isList === isList && isProvenModel(ctx, origin.model)
-    ? origin.model
+    ? origin
     : undefined;
 }
 
@@ -348,37 +361,6 @@ interface Origin {
   read: boolean;
   /** A list of items, which `provenRead` tells from an item. */
   isList?: boolean;
-}
-
-/**
- * The model `x.save()` writes to, only where nothing else can reach `x`: `new M(…)`, or a const of the same
- * function set to `new M(…)` or `await M.get(…)`, without destructuring. Every other item
- * gets a TODO: tracing an item through destructuring, branches, loops and callbacks kept finding items of
- * another model, and a wrong guess writes to the wrong table.
- */
-export function saveOrigin(item: Node, call: Node): Origin | undefined {
-  if (Node.isNewExpression(item)) return newOrigin(item);
-  if (!Node.isIdentifier(item)) return undefined;
-  const decl = item.getSymbol()?.getValueDeclaration();
-  if (
-    !Node.isVariableDeclaration(decl) ||
-    !isConstDeclaration(decl) ||
-    !Node.isIdentifier(decl.getNameNode()) ||
-    functionOf(decl) !== functionOf(call)
-  )
-    return undefined;
-  const init = decl.getInitializer();
-  const value = init && strip(init);
-  if (Node.isNewExpression(value)) return newOrigin(value);
-  if (!Node.isAwaitExpression(value)) return undefined;
-  const read = strip(value.getExpression());
-  const callee = Node.isCallExpression(read) ? read.getExpression() : undefined;
-  if (!Node.isPropertyAccessExpression(callee)) return undefined;
-  const model = callee.getExpression();
-  // A helper (`safeGet`, a method) typed as the model's item may still read another table.
-  return callee.getName() === 'get' && isModel(model) && isPlainReference(model)
-    ? {model, read: true}
-    : undefined;
 }
 
 function newOrigin(node: NewExpression): Origin | undefined {

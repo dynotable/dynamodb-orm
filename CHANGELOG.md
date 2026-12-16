@@ -2,6 +2,19 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
+## dynotable-orm-codemod 0.1.3
+
+- `x.save()` is proven by the rule `x.delete()`, `x.withDefaults()` and `spyOn(x, 'save')` already used, so the
+  same item gets the same answer for each call. A `for…of` element of a query, scan or `batchGet` result, a `[x]`
+  pattern, a fallback between two reads of one model and a `let` set only from one model now convert to
+  `M.create(x, …)`. Before, they got a TODO, while `spyOn(x, 'save')` on the same item converted.
+- `x.save()` on an item that is new on one path and read on another gets a TODO: `keepCreatedAt: true` would
+  store a new item without `createdAt`.
+- `x?.withDefaults()` becomes `(x == null ? undefined : M.withDefaults(x))`. Before, it lost its stop at `null`.
+- A type assertion (`<T>x`) keeps the value, as `x as T` does.
+- A TODO for an optional chain that goes on past `x?.save()`, `x?.delete()` or `x?.withDefaults()` says so,
+  instead of the TODO for an unproven item.
+
 ## 0.2.3
 
 ### dynotable-orm

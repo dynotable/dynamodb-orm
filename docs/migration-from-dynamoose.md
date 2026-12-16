@@ -176,13 +176,16 @@ The call-site transforms:
   project module that exports dynamoose itself (`export const dynamoose = …`) counts as a source for that
   name, so `import {dynamoose} from '../utils/dynamoose'` converts without a `--source`;
 - turn each `dynamoose.X` member into a named import (`Condition`, `transaction`, `setClient`, …);
-- rewrite `item.save()` only where the model is certain: `new M(...).save()` and `x.save()` on a
-  `const x = new M(...)` of the same function become `M.create(x, {overwrite: true})`; `x.save()` on a
-  `const x = await M.get(...)` (or `await M.<method>(…)` whose type is `M`'s item, the type `M.get` resolves to)
-  of the same function also gets `keepCreatedAt: true`. `M` must be a const or an import that no other binding hides at the call. Every
-  other item gets a TODO: one from destructuring, a loop, a branch or a fallback, a `let`, a parameter, a
-  callback or a query result, and a model held by a `let`, a parameter or an object's property. `item?.save()` becomes
-  `(item == null ? undefined : M.create(item, …))`;
+- rewrite `x.save()`, `x.delete()` and `x.withDefaults()` only where the model is certain: every value `x` can
+  hold comes from one model `M`, through `new M(...)`, `M.get(...)`, or an element (`[0]`, a `[x]` pattern or
+  `for…of`) of `M.batchGet(...)` or `M.query(…)`/`M.scan(…) … .exec()`, in its declaration and in each plain
+  `x = …` of the same function. `M` must be an import, or a const set to one or to a `model(…)` call the run
+  converts, that the file does not change and that no other binding hides at the call. `x.save()` becomes
+  `M.create(x, {overwrite: true})`, plus `keepCreatedAt: true` when every value was read; `x.delete()` becomes
+  `M.delete(x)`; `x.withDefaults()` becomes `M.withDefaults(x)`. Every other item gets a TODO: a field from
+  object destructuring, a parameter, a callback or a helper's read, a write in another function, and for
+  `save()`, an item that is new on one path and read on another. `x?.save()` becomes
+  `(x == null ? undefined : M.create(x, …))`, and the same for the others;
 - convert `M.methods.set('name', fn)` to `.extend({name() {…}})`, with the model in the body replaced by
   `this`. An arrow function becomes a method first; a `this` parameter goes (`extend()` types `this`). A call that is not a top-level statement (in a branch or a
   function), that passes a const declared after the model, that sets a name set before on the same model, or
@@ -193,7 +196,6 @@ The call-site transforms:
   every value assigned to `item` comes from one model; `spyOn(M.prototype, 'withDefaults')` becomes
   `spyOn(M, 'withDefaults')`; `spyOn(dynamoose, 'transaction')` becomes `spyOn(orm, 'transaction')`, and
   `dynamoose.transaction` used as a value (`expect(dynamoose.transaction)`) becomes `orm.transaction`;
-- rewrite `x.withDefaults()` to `M.withDefaults(x)`, where every value assigned to `x` comes from one model;
 - rewrite `dynamoose.aws.ddb.revert()` to `setClient()`, `dynamoose.aws.ddb` held as a value (also through a
   cast) to a function with `set` and `revert`, `new dynamoose.aws.ddb.DynamoDB(…)` to the SDK's `DynamoDB`, and
   `dynamoose.type.UNDEFINED` to `undefined` (an update removes the attribute);

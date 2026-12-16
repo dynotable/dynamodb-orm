@@ -265,6 +265,7 @@ export function strip(node: Node): Node {
     Node.isParenthesizedExpression(node) ||
     Node.isNonNullExpression(node) ||
     Node.isAsExpression(node) ||
+    Node.isTypeAssertion(node) ||
     Node.isSatisfiesExpression(node)
   )
     node = node.getExpression();
@@ -273,15 +274,7 @@ export function strip(node: Node): Node {
 
 /** Parentheses, casts, non-null assertions and `await`. */
 export function unwrap(node: Node): Node {
-  while (
-    Node.isParenthesizedExpression(node) ||
-    Node.isAwaitExpression(node) ||
-    Node.isNonNullExpression(node) ||
-    Node.isAsExpression(node) ||
-    Node.isSatisfiesExpression(node)
-  ) {
-    node = node.getExpression();
-  }
+  for (node = strip(node); Node.isAwaitExpression(node); node = strip(node.getExpression()));
   return node;
 }
 

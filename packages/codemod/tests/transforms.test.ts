@@ -19,10 +19,11 @@ const runs = {
   'zod-module': {zod: '@acme/shared/zod'}
 } as const;
 
-const SAVE =
-  'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read';
 const PROVEN =
   'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call this run converts, and M not changed in this file';
+const SAVE = `save(): only x.save() on ${PROVEN}, is converted, to M.create(x, {overwrite: true}), plus keepCreatedAt: true for an item that was read`;
+const MIXED =
+  'save(): x is a new item on one path and a read item on another: use M.create(x, {overwrite: true}), plus keepCreatedAt: true where x was read';
 const DELETE = `delete(): only x.delete() on ${PROVEN}, is converted, to M.delete(x)`;
 const DEFAULTS = `withDefaults(): only x.withDefaults() on ${PROVEN}, is converted, to M.withDefaults(x)`;
 const SPY = `spyOn(x, 'save'): only a spy on ${PROVEN}, is converted, to spyOn(M, 'create')`;
@@ -83,10 +84,9 @@ describe('unknown shapes', () => {
       ],
       [30, 'methods.set: convert to extend({...}) with the other methods of this model'],
       [10, SAVE],
-      // Destructuring (with another model's default), a loop, a fallback between two reads, a let.
+      // A default of another model, an item new on one path and read on another, a let set to another model.
       [17, SAVE],
-      [18, SAVE],
-      [20, SAVE],
+      [20, MIXED],
       [23, SAVE],
       [
         33,
@@ -207,7 +207,7 @@ describe('unknown shapes', () => {
       [48, SAVE],
       [
         50,
-        'x?.save(): only a variable, a property or a literal index at the end of the chain is converted, to (x == null ? undefined : M.create(x, …))'
+        'x?.save(): only a variable, a property or a literal index at the end of the chain is converted'
       ],
       [51, 'get(): dynotable-orm takes no callback and returns a Promise: await the call instead'],
       // A helper typed as another model's item.
@@ -245,13 +245,13 @@ describe('unknown shapes', () => {
     const second = await migrate({tsconfig: tsconfig('todo', 'output'), dryRun: true});
     expect(second.changed).toEqual([]);
     // Less the 2 of type-imports.ts: the rewrite that needed the value is done, and its marker stays.
-    expect(second.todos).toHaveLength(64);
+    expect(second.todos).toHaveLength(63);
   });
 
   it('make the CLI exit 1 and list them', async () => {
     const lines: string[] = [];
     expect(await main([tsconfig('todo', 'input'), '--dry-run'], (l) => lines.push(l))).toBe(1);
-    expect(lines).toContain('66 TODO(s) left in the code:');
+    expect(lines).toContain('65 TODO(s) left in the code:');
     expect(
       lines.filter((l) => l.includes('unknown.ts:8 unknown dynamoose use: dynamoose.logger'))
     ).toHaveLength(1);
