@@ -897,4 +897,46 @@ describe('fromStoredItem', () => {
       createdAt: 1767323045678
     });
   });
+
+  describe('reads in one pass as unmarshallItem and then the read walk', () => {
+    const at = storage(z.date(), 'seconds');
+
+    it('fails on an undeclared attribute it drops when its stored value cannot be read', () => {
+      const closed = planOf(z.object({id: z.string(), o: z.object({a: z.string()})}), {
+        hashKey: 'id'
+      });
+      expect(() =>
+        fromStoredItem(closed, {id: {S: 'a'}, o: {M: {a: {S: 'v'}, gone: {N: '1e400'}}}})
+      ).toThrow('the stored number 1e400 cannot be read without losing precision at o.gone');
+    });
+
+    it('reads a declared tuple item that has nothing to walk as stored, not by the rest element', () => {
+      const tupled = planOf(z.object({id: z.string(), t: z.tuple([z.number()]).rest(at)}), {
+        hashKey: 'id'
+      });
+      expect(fromStoredItem(tupled, {id: {S: 'a'}, t: {L: [{N: '5'}, {N: '5'}]}})).toStrictEqual({
+        id: 'a',
+        t: [5, new Date(5000)]
+      });
+    });
+
+    it('reads a value by its first tag, so a number where an object is declared stays a number', () => {
+      const nested = planOf(z.object({id: z.string(), o: z.object({at})}), {hashKey: 'id'});
+      expect(
+        fromStoredItem(nested, {
+          id: {S: 'a'},
+          o: {N: '3', M: {at: {N: '5'}}}
+        } as unknown as StoredItem)
+      ).toStrictEqual({id: 'a', o: 3});
+    });
+
+    it('names the list index of a stored value it cannot read', () => {
+      const listed = planOf(z.object({id: z.string(), l: z.array(z.object({at}))}), {
+        hashKey: 'id'
+      });
+      expect(() =>
+        fromStoredItem(listed, {id: {S: 'a'}, l: {L: [{M: {at: {N: '1'}}}, {N: '1e400'}]}})
+      ).toThrow('the stored number 1e400 cannot be read without losing precision at l[1]');
+    });
+  });
 });

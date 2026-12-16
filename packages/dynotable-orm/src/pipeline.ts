@@ -1,18 +1,27 @@
 import {ValidationError, valueAt} from './errors.js';
+import type {AttributeValue} from '@aws-sdk/client-dynamodb';
 import {
+  at,
   type DateStorage,
+  forInIsOwn,
   guardKey,
   isPlainObject,
   marshallItem,
   type PathSegment,
+  prototypeClean,
   storeDate,
-  unmarshallItem
+  tagOf,
+  unmarshallItem,
+  unmarshallValue
 } from './marshall.js';
 import type {ModelMetadata, Plan, TimestampPlan} from './plan.js';
 import type {Item, StandardResult, StoredItem} from './types.js';
 import type {SchemaAdapter, Shape} from './zod/walk.js';
 
 type Walk = (value: unknown) => unknown;
+/** Reads a stored value: `unmarshallValue`, then the read walk, in one pass. */
+type Read = (av: AttributeValue) => unknown;
+type StoredMap = Record<string, AttributeValue>;
 type Restore = (out: unknown, source: unknown) => unknown;
 
 // A Shape whose Date places all carry a storage, and whose objects markDate can change. A container a transform
@@ -54,8 +63,8 @@ export interface Converters {
   restore?: Restore;
   /** Turns Dates into their stored form. */
   toStored?: Walk;
-  /** Drops undeclared keys and turns stored Dates back, in place. */
-  fromStored?: Walk;
+  /** Unmarshalls a stored item, drops undeclared keys and turns stored Dates back. Absent when unmarshallItem does it all. */
+  read?: (stored: StoredItem) => Item;
   /**
    * `undefined` when the item cannot hold `path`. Otherwise what it holds there, the walk that drops the undeclared
    * keys at and below it, the walk that turns Dates at and below it into their stored form, and the `restore` for the
@@ -353,51 +362,77 @@ function readDate(v: unknown, storage: DateStorage): unknown {
   return new Date(storage === 'seconds' ? v * 1000 : v);
 }
 
-// The value comes from unmarshallItem, so the walk owns it and changes it in place.
-function compileFromStored(node: Node): Walk | undefined {
-  if (isTransformed(node)) return compileFromStored(node.output);
+// `undefined` where unmarshallValue reads the value as it is. A value whose tag the node does not walk (a number
+// where an object is declared) is read as it is.
+function compileRead(node: Node): Read | undefined {
+  if (isTransformed(node)) return compileRead(node.output);
   switch (node.type) {
     case 'date': {
       const {storage} = node;
-      return (v) => readDate(v, storage);
+      return (av) => readDate(unmarshallValue(av), storage);
     }
     case 'list':
     case 'tuple': {
-      const items = node.type === 'list' ? [] : node.items.map(compileFromStored);
+      const items = node.type === 'list' ? [] : node.items.map(compileRead);
       const rest =
-        node.type === 'list'
-          ? compileFromStored(node.element)
-          : node.rest && compileFromStored(node.rest);
+        node.type === 'list' ? compileRead(node.element) : node.rest && compileRead(node.rest);
       if (!rest && !items.some(Boolean)) return undefined;
-      return (v) => {
-        if (!Array.isArray(v)) return v;
-        for (let i = 0; i < v.length; i++) {
-          const walk = i < items.length ? items[i] : rest;
-          if (walk) v[i] = walk(v[i]);
+      const declared = items.length;
+      return (av) => {
+        if (tagOf(av) !== 'L') return unmarshallValue(av);
+        const list = av.L!;
+        const out: unknown[] = [];
+        let i = 0;
+        try {
+          for (; i < list.length; i++) {
+            // A declared item with nothing to walk is read as it is, not by `rest`.
+            const read = i < declared ? items[i] : rest;
+            out.push(read ? read(list[i]!) : unmarshallValue(list[i]!));
+          }
+        } catch (e) {
+          throw at(e, i);
         }
-        return v;
+        return out;
       };
     }
     case 'object': {
-      const fields = childWalks(node.fields, compileFromStored);
-      const rest = node.rest && compileFromStored(node.rest);
-      const open = node.rest !== undefined;
-      if (open && !rest && ![...fields.values()].some(Boolean)) return undefined;
-      return (v) => {
-        if (!isObject(v)) return v;
-        for (const k of Object.keys(v)) {
-          if (fields.has(k)) {
-            const walk = fields.get(k);
-            if (walk) v[k] = walk(v[k]);
-          } else if (!open) delete v[k];
-          else if (rest) v[k] = rest(v[k]);
-        }
-        return v;
-      };
+      const map = compileReadMap(node);
+      return map && ((av) => (tagOf(av) === 'M' ? map(av.M!, false) : unmarshallValue(av)));
     }
     default:
       return undefined;
   }
+}
+
+/** `forIn`: for…in on the keys, where it visits own keys only, as unmarshallItem does on the top-level keys. */
+function compileReadMap(
+  node: Node & {type: 'object'}
+): ((map: StoredMap, forIn: boolean) => Item) | undefined {
+  // `null`: declared, read as it is.
+  const fields = new Map([...node.fields].map(([k, f]) => [k, compileRead(f) ?? null] as const));
+  const rest = node.rest && compileRead(node.rest);
+  const open = node.rest !== undefined;
+  if (open && !rest && ![...fields.values()].some(Boolean)) return undefined;
+  const one = (map: StoredMap, out: Item, key: string) => {
+    guardKey(key);
+    const read = fields.get(key);
+    const av = map[key]!;
+    if (read !== undefined) out[key] = read ? read(av) : unmarshallValue(av);
+    else if (open) out[key] = rest ? rest(av) : unmarshallValue(av);
+    // Read and dropped: a stored value that cannot be read fails here too, as in unmarshallItem.
+    else unmarshallValue(av);
+  };
+  return (map, forIn) => {
+    const out: Item = {};
+    let key = '';
+    try {
+      if (forIn) for (key in map) one(map, out, key);
+      else for (key of Object.keys(map)) one(map, out, key);
+    } catch (e) {
+      throw at(e, key);
+    }
+    return out;
+  };
 }
 
 type Fill = (value: unknown) => void;
@@ -553,7 +588,14 @@ export function buildConverters(meta: ModelMetadata): Converters {
   const restore =
     meta.adapter && meta.unknownKeys === 'dynamoose' ? compileRestore(root) : undefined;
   const toStored = compileToStored(root);
-  const fromStored = compileFromStored(root);
+  // A stored item is a map: a root whose read side is not an object leaves it as it is.
+  let readRoot: Node = root;
+  while (isTransformed(readRoot)) readRoot = readRoot.output;
+  const readMap = readRoot.type === 'object' ? compileReadMap(readRoot) : undefined;
+  const read =
+    readMap &&
+    ((stored: StoredItem) =>
+      readMap(stored, forInIsOwn(Object.getPrototypeOf(stored), prototypeClean())));
   const at = (path: readonly PathSegment[], input = false) => {
     const node = nodeAt(root, path, {input});
     if (node === undefined) return undefined;
@@ -580,7 +622,7 @@ export function buildConverters(meta: ModelMetadata): Converters {
     ...(drop && {drop}),
     ...(restore && {restore}),
     ...(toStored && {toStored}),
-    ...(fromStored && {fromStored})
+    ...(read && {read})
   };
 }
 
@@ -718,9 +760,7 @@ export function fromStoredItem(
   stored: StoredItem,
   {raw = false}: {raw?: boolean} = {}
 ): Item {
-  const unmarshalled = unmarshallItem(stored);
-  const item = raw || !plan.fromStored ? unmarshalled : (plan.fromStored(unmarshalled) as Item);
-  return withToJSON(item);
+  return withToJSON(raw || !plan.read ? unmarshallItem(stored) : plan.read(stored));
 }
 
 // One descriptor for every item: defineProperty then reads no fresh object.

@@ -2,6 +2,15 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
+## 0.2.3
+
+### dynotable-orm
+
+- Reads are faster: on the benchmark item, `get` by about 12%, a query by about 13% and an update by 8 to 11% (CPU
+  time on a stub client). Each value's type is found in one lookup, and a stored item is converted in one pass
+  over the schema. Stored items and write requests do not change.
+- An attribute value with more than one type key (DynamoDB never returns one) is read by its first type key.
+
 ## dynotable-orm-codemod 0.1.2
 
 - A rewrite the codemod cannot prove safe gets a `TODO(dynotable-orm-codemod)` comment, not a rewrite to a
