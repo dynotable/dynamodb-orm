@@ -259,6 +259,19 @@ function sameBindingAt(id: Node, at: Node): boolean {
   return !!there && own(there.compilerSymbol) === own(id.getSymbol()?.compilerSymbol);
 }
 
+/** Parentheses, casts and non-null assertions, which keep the value. */
+export function strip(node: Node): Node {
+  while (
+    Node.isParenthesizedExpression(node) ||
+    Node.isNonNullExpression(node) ||
+    Node.isAsExpression(node) ||
+    Node.isSatisfiesExpression(node)
+  )
+    node = node.getExpression();
+  return node;
+}
+
+/** Parentheses, casts, non-null assertions and `await`. */
 export function unwrap(node: Node): Node {
   while (
     Node.isParenthesizedExpression(node) ||
@@ -280,3 +293,61 @@ export const isConstDeclaration = (v: VariableDeclaration): boolean => {
     list.getDeclarationKind() === VariableDeclarationKind.Const
   );
 };
+
+/** dynamoose members that dynotable-orm keeps, on models, transactions, conditions, queries and their results. */
+export const KEPT = new Set([
+  'name',
+  'get',
+  'create',
+  'update',
+  'delete',
+  'query',
+  'scan',
+  'batchGet',
+  'batchPut',
+  'batchDelete',
+  'transaction',
+  'condition',
+  'prototype',
+  'all',
+  'and',
+  'attribute',
+  'attributes',
+  'beginsWith',
+  'between',
+  'consistent',
+  'contains',
+  'count',
+  'eq',
+  'exec',
+  'exists',
+  'filter',
+  'ge',
+  'group',
+  'gt',
+  'in',
+  'le',
+  'limit',
+  'lt',
+  'ne',
+  'not',
+  'or',
+  'parallel',
+  'parenthesis',
+  'sort',
+  'startAt',
+  'using',
+  'where',
+  'lastKey',
+  'queriedCount',
+  'timesQueried',
+  'scannedCount',
+  'timesScanned',
+  'unprocessedKeys',
+  'unprocessedItems',
+  // A transaction entry is the raw TransactWriteItem in both.
+  'Put',
+  'Update',
+  'Delete',
+  'ConditionCheck'
+]);
