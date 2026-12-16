@@ -625,6 +625,35 @@ describe('update', () => {
     });
   });
 
+  // Nothing matches a transform's output to its input, so a $SET below one keeps the nested defaults Zod put in.
+  it('keeps the nested defaults of a $SET value whose container has a transform', async () => {
+    const row = z.object({a: z.string().default('x'), b: z.string()});
+    const Shaped = model(
+      'S',
+      z.object({
+        id: z.string(),
+        o: row.transform((v) => v).optional(),
+        l: z
+          .array(row)
+          .transform((v) => v)
+          .optional(),
+        t: z
+          .tuple([row])
+          .transform((v) => v)
+          .optional()
+      }),
+      {hashKey: 'id'}
+    );
+    const filled = {M: {a: {S: 'x'}, b: {S: 'y'}}};
+    expect(
+      await Shaped.update({id: 'a'}, {o: {b: 'y'}, l: [{b: 'y'}], t: [{b: 'y'}]} as never, {
+        return: 'request'
+      })
+    ).toMatchObject({
+      ExpressionAttributeValues: {':v0': filled, ':v1': {L: [filled]}, ':v2': {L: [filled]}}
+    });
+  });
+
   it("sets a list by the input its piped transform renames, stored as the pipe's output", async () => {
     const Renamed = model(
       'R',

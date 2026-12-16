@@ -467,14 +467,30 @@ describe('toStoredItem', () => {
     const plan = planOf(
       z.object({
         id: z.string(),
-        meta: z.object({tags: z.record(z.string(), z.string())}).catch({tags: {}})
+        meta: z.object({tags: z.record(z.string(), z.string())}).catch({tags: {}}),
+        byKey: z.record(z.string(), z.object({a: z.string()})).catch({}),
+        pair: z.tuple([z.record(z.string(), z.object({a: z.string()}))]).catch([{}])
       }),
       {hashKey: 'id', unknownKeys: 'dynamoose'}
     );
 
     expect(
-      toStoredItem(plan, {id: 'x', meta: {tags: {a: 'v'}, extra: 'keep'}}, create)
-    ).toStrictEqual({id: {S: 'x'}, meta: {M: {tags: {M: {a: {S: 'v'}}}}}});
+      toStoredItem(
+        plan,
+        {
+          id: 'x',
+          meta: {tags: {a: 'v'}, extra: 'keep'},
+          byKey: {k: {a: 'v', extra: 'keep'}},
+          pair: [{k: {a: 'v', extra: 'keep'}}]
+        } as never,
+        create
+      )
+    ).toStrictEqual({
+      id: {S: 'x'},
+      meta: {M: {tags: {M: {a: {S: 'v'}}}}},
+      byKey: {M: {k: {M: {a: {S: 'v'}}}}},
+      pair: {L: [{M: {k: {M: {a: {S: 'v'}}}}}]}
+    });
   });
 
   it('restores nothing in a record whose key schema merges two source keys', () => {
@@ -808,6 +824,62 @@ describe('fromStoredItem', () => {
     expect(fromStoredItem(marked, written as StoredItem)).toStrictEqual({
       id: 'a',
       l: [new Date(5000)]
+    });
+  });
+
+  it('stores and reads an unmarked Date by the default storage wherever the schema holds it', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        at: z.date(),
+        list: z.array(z.date()),
+        byKey: z.record(z.string(), z.date()),
+        pair: z.tuple([z.date()]).rest(z.date()),
+        nested: z.object({at: z.date()}),
+        shaped: z.object({at: z.date()}).transform((v) => v)
+      }),
+      {hashKey: 'id', defaultDateStorage: 'iso'}
+    );
+    const d = new Date(NOW);
+    const item = {
+      id: 'x',
+      at: d,
+      list: [d],
+      byKey: {k: d},
+      pair: [d, d] as [Date, Date],
+      nested: {at: d},
+      shaped: {at: d}
+    };
+    const stored = toStoredItem(plan, item, create) as StoredItem;
+    const iso = {S: NOW};
+    expect(stored).toStrictEqual({
+      id: {S: 'x'},
+      at: iso,
+      list: {L: [iso]},
+      byKey: {M: {k: iso}},
+      pair: {L: [iso, iso]},
+      nested: {M: {at: iso}},
+      shaped: {M: {at: iso}}
+    });
+    expect(fromStoredItem(plan, stored)).toStrictEqual(item);
+  });
+
+  it("stores and reads a tuple by its transform's output pipe", () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        pair: z
+          .tuple([z.string()])
+          .transform(([s]): [Date] => [new Date(s)])
+          .pipe(z.tuple([storage(z.date(), 'seconds')]))
+      }),
+      {hashKey: 'id'}
+    );
+    const stored = toStoredItem(plan, {id: 'x', pair: [NOW]} as never, create) as StoredItem;
+    expect(stored).toStrictEqual({id: {S: 'x'}, pair: {L: [{N: '1767323046'}]}});
+    expect(fromStoredItem(plan, stored)).toStrictEqual({
+      id: 'x',
+      pair: [new Date('2026-01-02T03:04:06.000Z')]
     });
   });
 
