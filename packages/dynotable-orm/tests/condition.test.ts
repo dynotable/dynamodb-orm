@@ -268,15 +268,26 @@ describe('Condition', () => {
     });
   });
 
-  it('runs the field transform and then the whole-item hook on a top-level value', () => {
+  // The migration guide: on a condition value the hook runs once per top-level attribute, so a nested one skips it.
+  it('runs the field transform and then the whole-item hook on a top-level value only', () => {
     const hooked = planOf(schema, {
       hashKey: 'id',
-      set: (item) => ('status' in item ? {status: `${String(item.status)}!`} : item)
+      set: (item) =>
+        Object.fromEntries(
+          Object.entries(item).map(([k, v]) => [k, typeof v === 'string' ? `${v}!` : v])
+        )
     });
-    const c = new Condition().where('email').eq('A@B.COM').where('status').eq('paid');
+    const c = new Condition()
+      .where('email')
+      .eq('A@B.COM')
+      .where('status')
+      .eq('paid')
+      .where('address.city')
+      .eq('x');
     expect(render(c, hooked).ExpressionAttributeValues).toStrictEqual({
-      ':v0': {S: 'a@b.com'},
-      ':v1': {S: 'paid!'}
+      ':v0': {S: 'a@b.com!'},
+      ':v1': {S: 'paid!'},
+      ':v2': {S: 'x'}
     });
   });
 
@@ -314,15 +325,39 @@ describe('Condition', () => {
     expect(Object.isFrozen(frozen)).toBe(false);
   });
 
-  it("stores a contains() Date by the list element's storage", () => {
+  it("stores a contains() Date by the list element's storage, without the element's transform", () => {
+    const nextDay = (d: Date) => new Date(d.getTime() + 86_400_000);
     const listed = planOf(
-      z.object({id: z.string(), at: z.array(storage(z.date(), 'seconds')).optional()}),
+      z.object({
+        id: z.string(),
+        at: z.array(storage(z.date().overwrite(nextDay), 'seconds')).optional()
+      }),
       {hashKey: 'id'}
     );
     expect(
       render(new Condition().where('at').contains(new Date(1500)), listed).ExpressionAttributeValues
     ).toStrictEqual({
       ':v0': {N: '2'}
+    });
+  });
+
+  // A number timestamp holds milliseconds (D1: the default storage applies to Dates only).
+  it('stores a Date on a number timestamp in milliseconds, and an untyped Date by the default storage', () => {
+    const iso = planOf(
+      z.object({
+        id: z.string(),
+        meta: z.any(),
+        createdAt: z.number().optional(),
+        updatedAt: z.number().optional()
+      }),
+      {hashKey: 'id', defaultDateStorage: 'iso', timestamps: {createdAt: {}, updatedAt: {}}}
+    );
+    const d = new Date('2026-01-02T03:04:05.678Z');
+    const c = new Condition().where('createdAt').gt(d).where('updatedAt').lt(d).where('meta').eq(d);
+    expect(render(c, iso).ExpressionAttributeValues).toStrictEqual({
+      ':v0': {N: '1767323045678'},
+      ':v1': {N: '1767323045678'},
+      ':v2': {S: '2026-01-02T03:04:05.678Z'}
     });
   });
 
@@ -389,6 +424,9 @@ describe('Condition', () => {
     );
     expect(() => render(new Condition().group(new Condition()), plan)).toThrow(
       new ExpressionError('a group needs at least one condition')
+    );
+    expect(() => render(new Condition().where('address..city').eq('x'), plan)).toThrow(
+      new ExpressionError('Invalid path: address..city. An attribute name cannot be empty.')
     );
   });
 });

@@ -3,6 +3,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {z} from 'zod';
 import {Condition, ExpressionError, ifNotExists, model, ValidationError} from '../src/index.js';
 import {storage} from '../src/zod/index.js';
+import {fixtureSchema} from './fixtures/standard-schema.js';
 
 const stub = () => {
   const send = vi.fn(async () => ({}));
@@ -398,6 +399,29 @@ describe('update', () => {
         'meta.n cannot be updated alone: meta has its own checks or transform, so write the whole meta.'
       )
     );
+    // The nearest such parent is named: writing it whole is the smallest write that can be checked.
+    const Nested = model(
+      'R',
+      z.object({
+        id: z.string(),
+        meta: z
+          .object({inner: z.object({n: z.number().optional()}).refine(() => true)})
+          .refine(() => true)
+          .optional()
+      }),
+      {hashKey: 'id'}
+    );
+    await expect(Nested.update({id: 'a'}, {$SET: {'meta.inner.n': 1}})).rejects.toThrow(
+      new ExpressionError(
+        'meta.inner.n cannot be updated alone: meta.inner has its own checks or transform, so write the whole meta.inner.'
+      )
+    );
+  });
+
+  it('refuses a malformed path instead of dropping it as undeclared', async () => {
+    await expect(Plain.update({id: 'a'}, {$SET: {'meta..n': 1}} as never)).rejects.toThrow(
+      new ExpressionError('Invalid path: meta..n. An attribute name cannot be empty.')
+    );
   });
 
   it('refuses a $DELETE operand that is not a Set or an array', async () => {
@@ -533,6 +557,74 @@ describe('update', () => {
     });
   });
 
+  // The migration guide: the hook gets each $SET value in its stored form, wrapped in objects (a list index as
+  // element 0), and the value is read back from its output.
+  it('runs the hook on the stored form of each $SET path, with a list index as element 0', async () => {
+    const Hooked = model(
+      'H',
+      z.object({id: z.string(), at: z.date().optional(), list: z.array(z.string()).optional()}),
+      {
+        hashKey: 'id',
+        set: (item: Record<string, unknown>) => ({
+          ...item,
+          ...('at' in item && {at: typeof item.at}),
+          ...(Array.isArray(item.list) && {list: item.list.map((v) => `${String(v)}!`)})
+        })
+      }
+    );
+    expect(
+      await Hooked.update({id: 'a'}, {$SET: {at: new Date(5), 'list[2]': 'x'}}, {return: 'request'})
+    ).toMatchObject({
+      ExpressionAttributeValues: {':v0': {S: 'number'}, ':v1': {S: 'x!'}}
+    });
+  });
+
+  // The migration guide: a truthy default that replaces a nested $REMOVE is checked, transformed and passed to the
+  // hook as a $SET of it; a top-level one is written as given, a Date in its storage.
+  it('writes a top-level removal default as given, and a nested one as a $SET of it', async () => {
+    const Defaulted = model(
+      'D',
+      z.object({
+        id: z.string(),
+        at: z.date().default(() => new Date(5000)),
+        state: z
+          .string()
+          .default('new')
+          .transform((v) => v.toUpperCase()),
+        meta: z
+          .object({
+            s: z
+              .string()
+              .default('ab')
+              .transform((v) => v.toUpperCase())
+          })
+          .optional()
+      }),
+      {
+        hashKey: 'id',
+        dates: {at: 'seconds'},
+        set: (item: Record<string, unknown>) =>
+          item.meta ? {...item, meta: {s: `${String((item.meta as {s: unknown}).s)}!`}} : item
+      }
+    );
+    expect(
+      await Defaulted.update({id: 'a'}, {$REMOVE: ['at', 'state', 'meta.s']}, {return: 'request'})
+    ).toMatchObject({
+      ExpressionAttributeValues: {':v0': {N: '5'}, ':v1': {S: 'new'}, ':v2': {S: 'AB!'}}
+    });
+  });
+
+  it('writes the changes as given without a Zod schema', async () => {
+    const Generic = model('G', fixtureSchema, {hashKey: 'id'});
+    expect(
+      await Generic.update({id: 'a'}, {$SET: {'m.x': 1}, $REMOVE: ['other']} as never, {
+        return: 'request'
+      })
+    ).toMatchObject({
+      ExpressionAttributeValues: {':v0': {N: '1'}}
+    });
+  });
+
   it("sets a list by the input its piped transform renames, stored as the pipe's output", async () => {
     const Renamed = model(
       'R',
@@ -552,12 +644,27 @@ describe('update', () => {
     });
   });
 
-  it('names the item path of a nested validation failure', async () => {
-    const error = await Plain.update({id: 'a'}, {$SET: {'meta.n': 'x' as never}}).catch(
-      (e: unknown) => e
-    );
-    expect(error).toBeInstanceOf(ValidationError);
-    expect((error as ValidationError).path).toStrictEqual(['meta', 'n']);
+  it('names the item path of a nested $SET or appended element that fails, in the message too', async () => {
+    const failure = (write: Promise<unknown>) =>
+      write.then(
+        () => 'resolved',
+        (e: ValidationError) => [e.name, e.path, e.message]
+      );
+    expect([
+      await failure(Plain.update({id: 'a'}, {$SET: {'meta.n': 'x' as never}})),
+      await failure(Plain.update({id: 'a'}, {$ADD: {list: ['ok', 5 as never]}}))
+    ]).toStrictEqual([
+      [
+        'ValidationError',
+        ['meta', 'n'],
+        'Expected meta.n to be of type number, instead found type string.'
+      ],
+      [
+        'ValidationError',
+        ['list', 1],
+        'Expected list.1 to be of type string, instead found type number.'
+      ]
+    ]);
   });
 
   it("leaves the caller's input unchanged", async () => {
@@ -601,7 +708,13 @@ describe('update', () => {
     const meta = {a: 1};
     const frozen = {b: 2};
     const appended = {c: 3};
-    await M.update({id: 'a'}, {$SET: {meta, frozen}, $ADD: {list: [appended]}});
+    const request = await M.update(
+      {id: 'a'},
+      {$SET: {meta, frozen}, $ADD: {list: [appended]}},
+      {return: 'request'}
+    );
+    // The appended element is stored as given: the check's transform ran on a copy.
+    expect(request.ExpressionAttributeValues?.[':v2']).toStrictEqual({L: [{M: {c: {N: '3'}}}]});
     expect({meta, frozen, appended}).toStrictEqual({
       meta: {a: 1},
       frozen: {b: 2},
