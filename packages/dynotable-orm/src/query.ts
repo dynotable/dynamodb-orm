@@ -2,7 +2,7 @@ import type {DynamoDBClient, QueryCommandInput, ScanCommandInput} from '@aws-sdk
 import {send as sendRequest} from './client.js';
 import {Condition, type ConditionKey, type ElementAt, type ValueAt} from './condition.js';
 import {ExpressionError} from './errors.js';
-import {ExpressionContext} from './expression/compile.js';
+import {ExpressionContext, type KeyNode} from './expression/compile.js';
 import {type ConditionNode, renderCondition, renderOperand} from './expression/condition-ast.js';
 import {findBestIndex, type TableKey} from './find-best-index.js';
 import {isPlainObject, marshallValue, unmarshallItem} from './marshall.js';
@@ -69,10 +69,6 @@ type Projected<T extends Types, E> = E extends {readonly project: true}
         keyof T['item']
     >;
 type Group<Item> = Condition<Item, any> | ((condition: Condition<Item>) => Condition<Item, any>);
-type KeyNode = Extract<
-  ConditionNode,
-  {kind: 'compare'} | {kind: 'between'} | {kind: 'begins_with' | 'contains'}
->;
 
 const attributeOf = (n: ConditionNode): string | undefined => {
   if (n.kind === 'not') return attributeOf(n.item);
@@ -85,27 +81,6 @@ const isKeyNode = (n: ConditionNode): n is KeyNode =>
   (n.kind === 'compare' && KEY_COMPARATORS.has(n.op)) ||
   n.kind === 'between' ||
   n.kind === 'begins_with';
-
-// dynamoose's key condition text, with fixed placeholders: `#qha`/`:qhv` for the hash key, `#qra`/`:qrv` for the range key.
-// They go into the context first, so a raw filter's own `#qha` is renamed rather than overwritten.
-function keyTerm(n: KeyNode, p: 'qh' | 'qr', {names, values}: ExpressionContext): string {
-  const a = `#${p}a`;
-  const v = `:${p}v`;
-  names[a] = n.path[0] as string;
-  switch (n.kind) {
-    case 'compare':
-      values[v] = n.value;
-      return `${a} ${n.op} ${v}`;
-    case 'between':
-      values[`${v}_1`] = n.low;
-      values[`${v}_2`] = n.high;
-      return `${a} BETWEEN ${v}_1 AND ${v}_2`;
-    case 'begins_with':
-    case 'contains':
-      values[v] = n.value;
-      return `${n.kind} (${a}, ${v})`;
-  }
-}
 
 // A key a previous page returned is already marshalled; a plain key is marshalled as given, as dynamoose does.
 const isStored = (key: Record<string, unknown>) =>
@@ -316,7 +291,6 @@ export class Retriever<
     if (index !== undefined && 'name' in index) input.IndexName = index.name;
 
     const ctx = new ExpressionContext();
-    const {names, values} = ctx;
     const moved = new Set<number>();
     if (this.kind === 'query' && index !== undefined) {
       const {hash, range} = index;
@@ -325,14 +299,14 @@ export class Retriever<
       );
       if (hashAt === -1)
         throw new ExpressionError(`the query needs an equality on the hash key '${hash}'`);
-      const keys = [keyTerm(conjuncts[hashAt] as KeyNode, 'qh', ctx)];
+      const keys = [ctx.keyTerm(conjuncts[hashAt] as KeyNode, 'hash')];
       moved.add(hashAt);
       const rangeAt =
         range === undefined
           ? -1
           : conjuncts.findIndex((n) => isKeyNode(n) && attributeOf(n) === range);
       if (rangeAt !== -1) {
-        keys.push(keyTerm(conjuncts[rangeAt] as KeyNode, 'qr', ctx));
+        keys.push(ctx.keyTerm(conjuncts[rangeAt] as KeyNode, 'range'));
         moved.add(rangeAt);
       }
       input.KeyConditionExpression = keys.join(' AND ');
@@ -346,25 +320,8 @@ export class Retriever<
       else filters.push(single ? renderCondition(ctx, n) : renderOperand(ctx, n, 'and'));
     });
     if (filters.length > 0) input.FilterExpression = filters.join(' AND ');
-    if (s.attributes) {
-      // As dynamoose: a name the conditions hold is reused, else `#a` + one more than the highest number.
-      const named = (a: string) => {
-        let key = Object.keys(names).find((k) => names[k] === a);
-        if (key === undefined) {
-          let max = 0;
-          for (const k of Object.keys(names)) {
-            const n = Number.parseInt(k.slice(2), 10);
-            if (k.startsWith('#a') && n > max) max = n;
-          }
-          key = `#a${max + 1}`;
-          names[key] = a;
-        }
-        return key;
-      };
-      input.ProjectionExpression = s.attributes.map(named).sort().join(', ');
-    }
-    if (Object.keys(names).length > 0) input.ExpressionAttributeNames = names;
-    if (Object.keys(values).length > 0) input.ExpressionAttributeValues = values;
+    if (s.attributes) input.ProjectionExpression = ctx.projection(s.attributes);
+    ctx.attributes(input);
 
     if (s.limit !== undefined) input.Limit = s.limit;
     if (s.startAt) {

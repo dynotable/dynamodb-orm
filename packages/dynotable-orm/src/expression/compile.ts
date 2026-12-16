@@ -17,6 +17,12 @@ export type UpdateAction =
   | {readonly kind: 'remove'; readonly path: Path}
   | {readonly kind: 'add' | 'delete'; readonly path: Path; readonly value: AttributeValue};
 
+/** A condition a query can move into its key condition. */
+export type KeyNode = Extract<
+  ConditionNode,
+  {kind: 'compare'} | {kind: 'between'} | {kind: 'begins_with' | 'contains'}
+>;
+
 export interface ExpressionInput {
   UpdateExpression?: string;
   ConditionExpression?: string;
@@ -38,8 +44,8 @@ const NUMBERED = /^(?:#a|:v)(\d+)(?:_\d+)?$/;
  * are never shared between terms, as in dynamoose. A number a raw condition already holds is skipped.
  */
 export class ExpressionContext {
-  readonly names: Record<string, string> = {};
-  readonly values: Record<string, AttributeValue> = {};
+  private readonly names: Record<string, string> = {};
+  private readonly values: Record<string, AttributeValue> = {};
   private next = 0;
   private blocked: Set<number> | undefined;
 
@@ -158,18 +164,60 @@ export class ExpressionContext {
     if (renamed.size === 0) return raw.ConditionExpression;
     return raw.ConditionExpression.replace(PLACEHOLDER, (token) => renamed.get(token) ?? token);
   }
-}
 
-function attributes(ctx: ExpressionContext, out: ExpressionInput): ExpressionInput {
-  // DynamoDB rejects an empty ExpressionAttributeValues map, as for a REMOVE-only update.
-  if (Object.keys(ctx.names).length > 0) out.ExpressionAttributeNames = ctx.names;
-  if (Object.keys(ctx.values).length > 0) out.ExpressionAttributeValues = ctx.values;
-  return out;
+  /**
+   * dynamoose's key condition term, with fixed placeholders: `#qha`/`:qhv` for the hash key, `#qra`/`:qrv` for the
+   * range key. Write the key terms before any filter, so a raw filter's own `#qha` is renamed rather than overwritten.
+   */
+  keyTerm(n: KeyNode, key: 'hash' | 'range'): string {
+    const p = key === 'hash' ? 'qh' : 'qr';
+    const a = `#${p}a`;
+    const v = `:${p}v`;
+    this.names[a] = n.path[0] as string;
+    switch (n.kind) {
+      case 'compare':
+        this.values[v] = n.value;
+        return `${a} ${n.op} ${v}`;
+      case 'between':
+        this.values[`${v}_1`] = n.low;
+        this.values[`${v}_2`] = n.high;
+        return `${a} BETWEEN ${v}_1 AND ${v}_2`;
+      case 'begins_with':
+      case 'contains':
+        this.values[v] = n.value;
+        return `${n.kind} (${a}, ${v})`;
+    }
+  }
+
+  /** dynamoose's query projection: a name the conditions hold is reused, else `#a` + one more than the highest number. */
+  projection(attributes: readonly string[]): string {
+    const named = (a: string) => {
+      let key = Object.keys(this.names).find((k) => this.names[k] === a);
+      if (key === undefined) {
+        let max = 0;
+        for (const k of Object.keys(this.names)) {
+          const n = Number.parseInt(k.slice(2), 10);
+          if (k.startsWith('#a') && n > max) max = n;
+        }
+        key = `#a${max + 1}`;
+        this.names[key] = a;
+      }
+      return key;
+    };
+    return attributes.map(named).sort().join(', ');
+  }
+
+  attributes<T extends ExpressionInput>(out: T): T {
+    // DynamoDB rejects an empty ExpressionAttributeValues map, as for a REMOVE-only update.
+    if (Object.keys(this.names).length > 0) out.ExpressionAttributeNames = this.names;
+    if (Object.keys(this.values).length > 0) out.ExpressionAttributeValues = this.values;
+    return out;
+  }
 }
 
 export function compileCondition(condition: ConditionNode): ExpressionInput {
   const ctx = new ExpressionContext();
-  return attributes(ctx, {ConditionExpression: renderCondition(ctx, condition)});
+  return ctx.attributes({ConditionExpression: renderCondition(ctx, condition)});
 }
 
 // Clause order follows dynamoose's text: DELETE, REMOVE, ADD, SET.
@@ -239,5 +287,5 @@ export function compileUpdate(
     text += `${text === '' ? '' : ' '}${CLAUSES[i]} ${clauses[i]!.join(', ')}`;
   }
   out.UpdateExpression = text;
-  return attributes(ctx, out);
+  return ctx.attributes(out);
 }
