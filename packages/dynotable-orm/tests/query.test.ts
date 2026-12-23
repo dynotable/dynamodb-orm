@@ -385,7 +385,7 @@ describe('the result', () => {
     expect((await done).timesQueried).toBe(2);
   });
 
-  // The clock never moves, so only the abort can end the wait.
+  // The clock never moves, so only the abort can end the wait. A request after it could first wait for credentials.
   it.each([
     ['during', false],
     ['before', true]
@@ -395,23 +395,25 @@ describe('the result', () => {
       vi.useFakeTimers();
       const controller = new AbortController();
       const {signal} = controller;
-      const sdkError = new Error('Request aborted');
-      const send = vi
-        .fn()
-        .mockImplementationOnce(async () => {
-          if (before) controller.abort();
-          return {Items: [], LastEvaluatedKey: {id: {S: 'x'}, sk: {N: '1'}}};
-        })
-        .mockRejectedValue(sdkError);
+      const reason = new Error('shutdown');
+      const send = vi.fn().mockResolvedValue({});
+      send.mockImplementationOnce(async () => {
+        if (before) controller.abort(reason);
+        return {Items: [], LastEvaluatedKey: {id: {S: 'x'}, sk: {N: '1'}}};
+      });
       const done = define({send} as unknown as DynamoDBClient)
         .scan()
         .all(1500)
         .exec({abortSignal: signal});
-      const rejected = expect(done).rejects.toBe(sdkError);
+      const rejected = expect(done).rejects.toMatchObject({
+        name: 'AbortError',
+        message: 'Request aborted',
+        cause: reason
+      });
       await vi.advanceTimersByTimeAsync(0);
-      expect(send).toHaveBeenCalledTimes(before ? 2 : 1);
-      controller.abort();
+      controller.abort(reason);
       await rejected;
+      expect(send).toHaveBeenCalledTimes(1);
       expect([vi.getTimerCount(), getEventListeners(signal, 'abort')]).toStrictEqual([0, []]);
     }
   );
@@ -547,6 +549,17 @@ describe('pages()', () => {
       {id: {S: 'x'}, sk: {N: '2'}}
     ]);
     expect(tables).toStrictEqual(['Q', 'Q', 'Q', 'Q', 'Q']);
+  });
+
+  it('copies a start key in stored form at the call', async () => {
+    const {client, inputs} = stub();
+    const start = {id: {S: 'x'}, sk: {N: '1'}};
+    const pages = define(client).scan().startAt(start).pages();
+    start.sk.N = '9';
+    for await (const _ of pages);
+    expect(inputs).toStrictEqual([
+      {TableName: 'Q', ExclusiveStartKey: {id: {S: 'x'}, sk: {N: '1'}}}
+    ]);
   });
 
   it('reads the chain and the client at the call: a later change has no effect', async () => {

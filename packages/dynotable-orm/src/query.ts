@@ -406,7 +406,8 @@ export class Retriever<
     if (parallel !== undefined)
       throw new ExpressionError('pages() reads one position at a time: remove parallel()');
     const p = this.context.plan();
-    const input = this.request(p);
+    // A copy: a start key in stored form is the caller's own object.
+    const input = structuredClone(this.request(p));
     const client = this.context.client(options);
     const {abortSignal} = options;
     const {kind} = this;

@@ -289,18 +289,14 @@ describe('an abort', () => {
     vi.useFakeTimers();
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const controller = new AbortController();
-    const sdkError = new Error('Request aborted');
-    const {client, send} = stub((input) => {
-      if (controller.signal.aborted) throw sdkError;
-      return {UnprocessedItems: input.RequestItems};
-    });
+    const {client, send} = stub((input) => ({UnprocessedItems: input.RequestItems}));
     const done = define(client).batchPut([{id: 'a'}], {abortSignal: controller.signal});
-    const rejected = expect(done).rejects.toBe(sdkError);
+    const rejected = expect(done).rejects.toMatchObject({name: 'AbortError'});
     await vi.advanceTimersByTimeAsync(0);
-    expect(send).toHaveBeenCalledTimes(1);
     // The clock never moves, so only the abort can end the wait.
     controller.abort();
     await rejected;
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
 

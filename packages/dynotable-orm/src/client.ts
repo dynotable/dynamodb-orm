@@ -97,16 +97,19 @@ export function send<M extends keyof Io>(
   return client.send(new COMMANDS[method](input) as never, options);
 }
 
-/** An abort only ends the wait: the caller sends its next request, which the SDK rejects with its own `AbortError`. */
+/** Rejects on an abort with an error like the SDK's. A next request would first wait for a credential refresh. */
 export function wait(ms: number, abortSignal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (abortSignal?.aborted) return resolve();
+  return new Promise((resolve, reject) => {
     const done = () => {
       clearTimeout(timer);
       abortSignal?.removeEventListener('abort', done);
-      resolve();
+      if (!abortSignal?.aborted) return resolve();
+      const error = new Error('Request aborted', {cause: abortSignal.reason});
+      error.name = 'AbortError';
+      reject(error);
     };
     const timer = setTimeout(done, ms);
-    abortSignal?.addEventListener('abort', done);
+    if (abortSignal?.aborted) done();
+    else abortSignal?.addEventListener('abort', done);
   });
 }
