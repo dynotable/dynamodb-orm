@@ -162,6 +162,8 @@ describe('unknown shapes', () => {
         "new Schema(): saveUnknown '*': only '**' and '<Object attribute>.**' convert; 'lines': an Array converts only with a schema of one element type; logSchema is used other than as model()'s schema: logSchema.getHashKey"
       ],
       [20, 'new Schema(): a model() of this schema does not convert'],
+      // In a property of a schema that converts, below the same comment.
+      [44, 'unknown dynamoose use: dynamoose.logger'],
       // shadowed.ts: a local type takes the dynotable-orm name at one use of the import.
       [1, 'GetOptions: this file already has its own GetOptions: rename it, then run again'],
       // type-imports.ts: a type-only import gives no value to the rewritten code.
@@ -268,13 +270,13 @@ describe('unknown shapes', () => {
     const second = await migrate({tsconfig: tsconfig('todo', 'output'), dryRun: true});
     expect(second.changed).toEqual([]);
     // Less the 2 of type-imports.ts: the rewrite that needed the value is done, and its marker stays.
-    expect(second.todos).toHaveLength(76);
+    expect(second.todos).toHaveLength(77);
   });
 
   it('make the CLI exit 1 and list them', async () => {
     const lines: string[] = [];
     expect(await main([tsconfig('todo', 'input'), '--dry-run'], (l) => lines.push(l))).toBe(1);
-    expect(lines).toContain('78 TODO(s) left in the code:');
+    expect(lines).toContain('79 TODO(s) left in the code:');
     expect(
       lines.filter((l) => l.includes('unknown.ts:8 unknown dynamoose use: dynamoose.logger'))
     ).toHaveLength(1);

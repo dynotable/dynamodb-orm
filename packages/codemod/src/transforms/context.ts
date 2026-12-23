@@ -168,8 +168,8 @@ export class Context {
 
   /**
    * Records a TODO and marks the enclosing statement with it once. A parameter or a type of an object literal's
-   * method marks the method. A marker above a statement, method or property further out counts too: a rewrite can
-   * move one there, and a second run must add nothing.
+   * method marks the method. A marker above a statement or method further out, or above a property of
+   * `extend({...})`, counts too: a rewrite can move one there, and a second run must add nothing.
    */
   todo(node: Node, text: string): void {
     // A message can quote multi-line source; the line comment must stay one line.
@@ -186,9 +186,7 @@ export class Context {
       return;
     }
     const isMarked = around.some(
-      (n) =>
-        (isMarkable(n) || Node.isPropertyAssignment(n) || Node.isShorthandPropertyAssignment(n)) &&
-        this.commentsAbove(n).includes(comment)
+      (n) => (isMarkable(n) || isExtendProperty(n)) && this.commentsAbove(n).includes(comment)
     );
     if (isMarked) return;
     const nodes = [node];
@@ -216,6 +214,14 @@ export class Context {
 const isMarkable = (node: Node): boolean =>
   Node.isStatement(node) ||
   (Node.isMethodDeclaration(node) && Node.isObjectLiteralExpression(node.getParent()));
+
+/** A `name: value` property of the methods in `M.extend({...})`. */
+function isExtendProperty(node: Node): boolean {
+  if (!Node.isPropertyAssignment(node)) return false;
+  const call = node.getParent().getParent();
+  const callee = Node.isCallExpression(call) ? call.getExpression() : undefined;
+  return Node.isPropertyAccessExpression(callee) && callee.getName() === 'extend';
+}
 
 const isDynamooseFile = (path: string): boolean => DYNAMOOSE_FILE.test(path);
 
