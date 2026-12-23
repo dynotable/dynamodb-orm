@@ -580,6 +580,8 @@ if (!job?.finished) {
 }
 ```
 
+- The job stores its position after each page. A run that stops inside a page reads that whole page again, so an
+  item can be handled twice.
 - The last page has no `lastKey`, and `startAt(undefined)` starts at the beginning. So store the end separately,
   as `finished` does here.
 - `limit()` is the maximum page size before the filter, not a total. A page can be empty, because of the filter
