@@ -92,7 +92,8 @@ BASELINE=<base checkout>/packages/dynotable-orm pnpm bench --gate
 - Importing either entry point has no side effects: it changes no global, prototype or env, and builds no
   client. `src/` never imports `zod` at run time.
 - Fail loud with `ConfigError`, `ExpressionError`, `ValidationError` or `MarshallError` where dynamoose warns,
-  guesses or sends an invalid request.
+  guesses or sends an invalid request, and with `UnprocessedError` where DynamoDB did not finish a batch after
+  the retries.
 - Test fixtures are synthetic. Do not commit schemas, table names or items from a private codebase.
 
 ## Releases
