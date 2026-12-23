@@ -204,6 +204,7 @@ fields before compiling the object. Each mark returns a new, uncompiled schema.
 | `set`                 | the whole-item hook, see the [migration guide](docs/migration-from-dynamoose.md#the-whole-item-set-hook) |
 | `prefix`, `suffix`    | the table name is `${prefix}${name}${suffix}`; overrides `setDefaults()`                                 |
 | `client`              | the `DynamoDBClient` of this model; overrides `setClient()`                                              |
+| `batchRetries`        | how often a batch resends what DynamoDB left unprocessed. Default `5`; `0` returns it at once            |
 | `unknownKeys`         | `'zod'` (default) or `'dynamoose'`, see [unknown keys](docs/migration-from-dynamoose.md#unknown-keys)    |
 
 Without `setClient()` or a `client` option, the first call builds `new DynamoDBClient({})`, which reads
