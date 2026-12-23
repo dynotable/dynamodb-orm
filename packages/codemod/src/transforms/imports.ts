@@ -164,11 +164,17 @@ export function transformImports(ctx: Context): void {
         kept.push({spec: b.node, name: b.name.getText(), uses: marked});
     }
   }
-  // A dynamoose import that stays and the import that replaces its other uses can have the same name.
+  // A dynamoose import that stays and the import that replaces its other uses can have the same name. The one that
+  // stays gets a name that is nowhere in the file.
+  const names = new Set(
+    ctx.file.getDescendantsOfKind(SyntaxKind.Identifier).map((id) => id.getText())
+  );
   const added = new Set([...ctx.imports, ...ctx.typeImports].map((s) => s.split(' as ').pop()!));
   for (const {spec, name, uses} of kept) {
     if (!added.has(name)) continue;
-    const alias = `dynamoose${name[0].toUpperCase()}${name.slice(1)}`;
+    const base = `dynamoose${name[0].toUpperCase()}${name.slice(1)}`;
+    let alias = base;
+    for (let i = 2; names.has(alias); i++) alias = `${base}${i}`;
     ctx.aliases.set(spec, alias);
     for (const use of uses) ctx.replace(use, alias);
   }
@@ -495,7 +501,7 @@ function lineOf(
   const named = specs.filter((s) => !aliases?.has(s)).map((s) => s.getText());
   for (const s of specs) {
     const alias = aliases?.get(s);
-    if (alias) insertName(named, `${s.getName()} as ${alias}`);
+    if (alias) insertName(named, `${s.isTypeOnly() ? 'type ' : ''}${s.getName()} as ${alias}`);
   }
   if (head.length === 0 && named.length === 0 && (decl.getImportClause() || dropped.size > 0))
     return undefined;

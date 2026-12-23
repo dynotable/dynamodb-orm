@@ -748,8 +748,10 @@ function method(ctx: Context, decl: VariableDeclaration, call: CallExpression): 
   if (Node.isIdentifier(fn))
     return {
       refs: [],
-      render: () =>
-        comments + ctx.markers(fn) + (fn.getText() === key ? key : `${key}: ${fn.getText()}`)
+      render: () => {
+        const value = ctx.text(fn);
+        return comments + ctx.markers(fn) + (value === key ? key : `${key}: ${value}`);
+      }
     };
   const f = fn as ArrowFunction | FunctionExpression;
   if (Node.isArrowFunction(f) && hasOwnThis(f)) {

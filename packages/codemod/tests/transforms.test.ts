@@ -169,15 +169,16 @@ describe('unknown shapes', () => {
       // short-forms.ts: a use in {x} is a use: of a model read before its methods.set, of a schema, and of an
       // import, which stays, under another name when the converted code needs the same one.
       [
-        16,
+        18,
         'methods.set: EarlyModel is read at module load before this call, so the methods cannot move to its declaration'
       ],
-      [8, "model(): 'at' has a set modifier, which has no dynotable-orm equivalent"],
-      [19, 'model(): its schema does not convert'],
-      [18, "new Schema(): sharedSchema is used other than as model()'s schema: sharedSchema"],
+      [9, "model(): 'at' has a set modifier, which has no dynotable-orm equivalent"],
+      [21, 'model(): its schema does not convert'],
+      [20, "new Schema(): sharedSchema is used other than as model()'s schema: sharedSchema"],
       [5, 'unknown dynamoose use: dynamoose.logger'],
-      [12, 'unknown dynamoose use: dynamoose.logger'],
-      [9, 'dynamoose.model: define the model with model(name, schema, options)'],
+      [13, 'unknown dynamoose use: dynamoose.logger'],
+      [10, 'dynamoose.model: define the model with model(name, schema, options)'],
+      [14, 'dynamoose.model: define the model with model(name, schema, options)'],
       // type-imports.ts: a type-only import gives no value to the rewritten code.
       [
         2,
@@ -282,13 +283,13 @@ describe('unknown shapes', () => {
     const second = await migrate({tsconfig: tsconfig('todo', 'output'), dryRun: true});
     expect(second.changed).toEqual([]);
     // Less the 2 of type-imports.ts: the rewrite that needed the value is done, and its marker stays.
-    expect(second.todos).toHaveLength(84);
+    expect(second.todos).toHaveLength(85);
   });
 
   it('make the CLI exit 1 and list them', async () => {
     const lines: string[] = [];
     expect(await main([tsconfig('todo', 'input'), '--dry-run'], (l) => lines.push(l))).toBe(1);
-    expect(lines).toContain('86 TODO(s) left in the code:');
+    expect(lines).toContain('87 TODO(s) left in the code:');
     expect(
       lines.filter((l) => l.includes('unknown.ts:8 unknown dynamoose use: dynamoose.logger'))
     ).toHaveLength(1);
