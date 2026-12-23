@@ -1,4 +1,4 @@
-import dynamoose from '@acme/dynamoose';
+import dynamoose, {logger} from '@acme/dynamoose';
 import type {ModelType} from '@acme/dynamoose/dist/General';
 import upstream from '@unresolved/dynamoose';
 import {createOrderModel, type Customer, type Order, OrderModel} from '#models';
@@ -151,3 +151,17 @@ export const Moved = createOrderModel();
 Moved.methods.set('one', async (id: string) => (await OrderModel.batchGet([{id}])).populate());
 // One marker for the parameter and the body: a second run finds it from both.
 Moved.methods.set('logged', (id: string, log = dynamoose.logger) => [id, log, dynamoose.logger]);
+// A dynamoose import as the method: its marker moves above the property.
+Moved.methods.set('log', logger);
+const readBatch = () => OrderModel.batchGet(['o1']);
+type Batch = Awaited<ReturnType<typeof readBatch>>;
+// The body's marker is recorded before the parameter's: still one, above the method.
+Moved.methods.set('left', (r: Batch, {unprocessedKeys}: Batch) => [
+  unprocessedKeys,
+  r.unprocessedKeys
+]);
+// The parameter's own comment does not move, so it does not count as the marker.
+Moved.methods.set('noted', (
+  // TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger
+  to = dynamoose.logger
+) => to);

@@ -222,10 +222,13 @@ describe('unknown shapes', () => {
       [110, UNPROCESSED('unprocessedKeys')],
       // In the expression body of an arrow function that moves to extend().
       [151, 'populate has no dynotable-orm equivalent'],
+      // In the body of a function that moves to extend(); its parameter comes with the patterns.
+      [161, UNPROCESSED('unprocessedKeys')],
       [113, UNPROCESSED('unprocessedItems')],
       [117, UNPROCESSED('unprocessedItems')],
       // The annotation's type hides the batch result.
       [132, UNPROCESSED('unprocessedItems')],
+      [159, UNPROCESSED('unprocessedKeys')],
       // Assigned patterns: in a retry loop, then with a shorthand key.
       [123, UNPROCESSED('unprocessedItems')],
       [128, UNPROCESSED('unprocessedItems')],
@@ -248,6 +251,10 @@ describe('unknown shapes', () => {
       // In a parameter and in the body of a function that moves to extend().
       [153, 'unknown dynamoose use: dynamoose.logger'],
       [153, 'unknown dynamoose use: dynamoose.logger'],
+      // A parameter whose own comment is the same marker.
+      [166, 'unknown dynamoose use: dynamoose.logger'],
+      // A dynamoose import as the method.
+      [155, 'unknown dynamoose use: dynamoose.logger'],
       [2, 'no dynotable-orm type for ModelType (@acme/dynamoose/dist/General)'],
       // A scoped dynamoose that is not installed: without its types, a model is not recognised.
       [
@@ -261,13 +268,13 @@ describe('unknown shapes', () => {
     const second = await migrate({tsconfig: tsconfig('todo', 'output'), dryRun: true});
     expect(second.changed).toEqual([]);
     // Less the 2 of type-imports.ts: the rewrite that needed the value is done, and its marker stays.
-    expect(second.todos).toHaveLength(72);
+    expect(second.todos).toHaveLength(76);
   });
 
   it('make the CLI exit 1 and list them', async () => {
     const lines: string[] = [];
     expect(await main([tsconfig('todo', 'input'), '--dry-run'], (l) => lines.push(l))).toBe(1);
-    expect(lines).toContain('74 TODO(s) left in the code:');
+    expect(lines).toContain('78 TODO(s) left in the code:');
     expect(
       lines.filter((l) => l.includes('unknown.ts:8 unknown dynamoose use: dynamoose.logger'))
     ).toHaveLength(1);

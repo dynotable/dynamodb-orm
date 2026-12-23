@@ -30,8 +30,8 @@ interface Edit {
   start: number;
   end: number;
   text: () => string;
-  /** The node a TODO marker is about. */
-  about?: Node;
+  /** The nodes a TODO marker is about. */
+  about?: Node[];
 }
 
 // dynamoose, or a scoped dynamoose package (`@<scope>/dynamoose`).
@@ -65,7 +65,8 @@ export class Context {
   private readonly edits: Edit[] = [];
   private readonly consumed = new Set<Edit>();
   private readonly removals = new Set<Edit>();
-  private readonly marked = new Set<string>();
+  /** The nodes of each marker, by its position and comment. */
+  private readonly marked = new Map<string, Node[]>();
   private readonly full: string;
 
   constructor(
@@ -144,14 +145,17 @@ export class Context {
     return out + this.full.slice(pos, end);
   }
 
-  /** The markers for `node` that sit above its statement, for a rewrite that moves `node` and removes the statement. */
+  /**
+   * The markers above the statement of `node` that are only about nodes in it, for a rewrite that moves `node` and
+   * removes the statement.
+   */
   markers(node: Node): string {
     const outside = this.edits.filter(
       (e) =>
         !this.consumed.has(e) &&
         e.start < node.getStart() &&
         e.about !== undefined &&
-        node.containsRange(e.about.getPos(), e.about.getEnd())
+        e.about.every((n) => node.containsRange(n.getPos(), n.getEnd()))
     );
     for (const e of outside) this.consumed.add(e);
     return outside.map((e) => e.text()).join('');
@@ -164,24 +168,33 @@ export class Context {
 
   /**
    * Records a TODO and marks the enclosing statement with it once. A parameter or a type of an object literal's
-   * method marks the method. A marker further out counts too: a rewrite can move one there, and a second run must
-   * add nothing.
+   * method marks the method. A marker above a statement, method or property further out counts too: a rewrite can
+   * move one there, and a second run must add nothing.
    */
   todo(node: Node, text: string): void {
     // A message can quote multi-line source; the line comment must stay one line.
     const message = text.replace(/\s+/g, ' ');
-    const enclosing = [node, ...node.getAncestors()].filter(
-      (n) => Node.isStatement(n) || isObjectMethod(n)
-    );
+    const around = [node, ...node.getAncestors()];
+    const target = around.find(isMarkable) ?? node;
     this.todos.push({file: this.file.getFilePath(), line: node.getStartLineNumber(), message});
     const comment = `// ${TODO}${message}`;
-    const start = (enclosing[0] ?? node).getStart();
+    const start = target.getStart();
     const key = `${start}\0${comment}`;
-    if (this.marked.has(key)) return;
-    this.marked.add(key);
+    const about = this.marked.get(key);
+    if (about) {
+      about.push(node);
+      return;
+    }
+    const isMarked = around.some(
+      (n) =>
+        (isMarkable(n) || Node.isPropertyAssignment(n) || Node.isShorthandPropertyAssignment(n)) &&
+        this.commentsAbove(n).includes(comment)
+    );
+    if (isMarked) return;
+    const nodes = [node];
+    this.marked.set(key, nodes);
     const marker = `${comment}\n${this.indentAt(start)}`;
-    if (!enclosing.some((n) => this.commentsAbove(n).includes(comment)))
-      this.edits.push({start, end: start, text: () => marker, about: node});
+    this.edits.push({start, end: start, text: () => marker, about: nodes});
   }
 
   private commentsAbove(node: Node): string[] {
@@ -199,8 +212,10 @@ export class Context {
   }
 }
 
-const isObjectMethod = (node: Node): boolean =>
-  Node.isMethodDeclaration(node) && Node.isObjectLiteralExpression(node.getParent());
+/** A statement, or a method of an object literal: what a TODO marker goes above. */
+const isMarkable = (node: Node): boolean =>
+  Node.isStatement(node) ||
+  (Node.isMethodDeclaration(node) && Node.isObjectLiteralExpression(node.getParent()));
 
 const isDynamooseFile = (path: string): boolean => DYNAMOOSE_FILE.test(path);
 

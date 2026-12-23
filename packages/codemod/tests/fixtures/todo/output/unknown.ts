@@ -1,4 +1,4 @@
-import dynamoose from '@acme/dynamoose';
+import dynamoose, {logger} from '@acme/dynamoose';
 // TODO(dynotable-orm-codemod): no dynotable-orm type for ModelType (@acme/dynamoose/dist/General)
 import type {ModelType} from '@acme/dynamoose/dist/General';
 // TODO(dynotable-orm-codemod): cannot resolve @unresolved/dynamoose: install it and check that the tsconfig resolves it, then run again
@@ -194,5 +194,23 @@ export const Moved = createOrderModel().extend({
   // TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger
   logged(id: string, log = dynamoose.logger) {
     return [id, log, dynamoose.logger];
+  },
+  // A dynamoose import as the method: its marker moves above the property.
+  // TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger
+  log: logger,
+  // The body's marker is recorded before the parameter's: still one, above the method.
+  // TODO(dynotable-orm-codemod): unprocessedKeys: dynotable-orm's batch calls throw an UnprocessedError when keys or items are left after the retries: drop this check, or pass {returnUnprocessed: true} to the call
+  left(r: Batch, {unprocessedKeys}: Batch) {
+    return [
+    unprocessedKeys,
+    r.unprocessedKeys
+  ];
+  },
+  // The parameter's own comment does not move, so it does not count as the marker.
+  // TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger
+  noted(to = dynamoose.logger) {
+    return to;
   }
 });
+const readBatch = () => OrderModel.batchGet(['o1']);
+type Batch = Awaited<ReturnType<typeof readBatch>>;

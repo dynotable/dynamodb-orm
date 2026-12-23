@@ -2,6 +2,14 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
+## Unreleased
+
+### dynotable-orm-codemod
+
+- The TODO comment of a method that is a function imported from dynamoose moves with it into `.extend({...})`. Before,
+  the comment was lost, and only the run's list named it.
+- A second run adds no TODO comment to a moved method whose parameter and body need the same one.
+
 ## dynotable-orm 0.4.1
 
 - An abort during the `all(delay)` wait or the backoff of a batch call rejects the call itself. Before, the SDK
