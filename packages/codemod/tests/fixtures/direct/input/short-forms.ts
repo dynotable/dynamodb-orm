@@ -5,15 +5,16 @@ import {createOrderModel} from '#models';
 
 export const helpers = {Where, transaction};
 export {Where};
+// An export takes a name, so it gets the function, not orm.transaction.
+export {transaction as tx};
 export type {Page};
 
-type Own = ReturnType<typeof createOrderModel>;
-const ShortModel: Own = createOrderModel();
+const ShortModel = createOrderModel();
 // An export reads nothing yet, so the methods can still move.
 export {ShortModel};
 ShortModel.methods.set('self', () => ({ShortModel}));
-// The cast goes, and the type it named is still exported.
-export type {Own};
+// `this` has no type in a parameter's default.
+ShortModel.methods.set('byDefault', (id: string, deps = {ShortModel}) => deps.ShortModel.get(id));
 
 const noteSchema = new dynamoose.Schema({id: String});
 export const NoteModel = dynamoose.model('note', noteSchema);

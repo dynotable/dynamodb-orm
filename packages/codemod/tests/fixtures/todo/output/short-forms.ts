@@ -1,12 +1,19 @@
-import dynamoose, {logger, transaction} from '@acme/dynamoose';
+import dynamoose, {model as dynamooseModel, logger, Schema} from '@acme/dynamoose';
+import {model} from 'dynotable-orm';
+import {z} from 'zod';
 import {createOrderModel} from '#models';
 
 // The only uses of an import that stays.
 // TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger
 export const tools = {logger};
-// An export takes a name, not orm.transaction.
-// TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.transaction
-export {transaction};
+// The first model() converts and the second does not: the dynamoose import that stays takes another name.
+export const PlainModel = model('plain', z.object({
+  id: z.string()
+}), {hashKey: 'id'});
+// TODO(dynotable-orm-codemod): model(): 'at' has a set modifier, which has no dynotable-orm equivalent
+export const SetModel = dynamooseModel('set', new Schema({id: String, at: {type: String, set: (v) => v}}));
+// TODO(dynotable-orm-codemod): dynamoose.model: define the model with model(name, schema, options)
+export const factories = {model: dynamooseModel};
 
 export const ShortModel = createOrderModel().extend({
   // TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger

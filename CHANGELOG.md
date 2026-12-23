@@ -7,9 +7,12 @@ All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded 
 ### dynotable-orm-codemod
 
 - The codemod sees a use in the short forms `{x}` and `export {x}`. Before, it could delete or rename an import that
-  such a form still used, with no TODO, so the converted file did not compile. The same applies to a model, a schema
-  and a type of the file. The key or the export name stays: `{C}` becomes `{C: Condition}`.
-- `export {transaction as tx}` gets a TODO. Before, it became invalid code.
+  such a form still used, with no TODO, so the converted file did not compile. The same applies to a model and a schema
+  of the file. The key or the export name stays: `{C}` becomes `{C: Condition}`.
+- `export {transaction as tx}` exports dynotable-orm's `transaction`. Before, it became invalid code.
+- When some `model(...)` calls of a file convert and others do not, the dynamoose import that stays gets another name:
+  `model as dynamooseModel`. Before, the file had two imports named `model`.
+- The model's name stays in a parameter's default. Before, it became `this`, which TypeScript refuses there.
 
 ## dynotable-orm-codemod 0.1.6
 

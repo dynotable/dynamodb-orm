@@ -56,6 +56,8 @@ export class Context {
   readonly sdk = new Set<string>();
   /** Import bindings the rewrites left unused, by import declaration. */
   readonly drops = new Map<ImportDeclaration, Set<Node>>();
+  /** New local names of dynamoose imports that stay next to a target import of the same name. */
+  readonly aliases = new Map<Node, string>();
   /** Uses of a dynamoose binding another transform handled: `true` rewritten, `false` marked with a TODO. */
   readonly claimed = new Map<ts.Node, boolean>();
   /** The dynamoose `model(…)` calls this run converts: only their models prove the table of an item. */

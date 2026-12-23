@@ -1,10 +1,12 @@
-import dynamoose, {logger, transaction} from '@acme/dynamoose';
+import dynamoose, {logger, model, Schema} from '@acme/dynamoose';
 import {createOrderModel} from '#models';
 
 // The only uses of an import that stays.
 export const tools = {logger};
-// An export takes a name, not orm.transaction.
-export {transaction};
+// The first model() converts and the second does not: the dynamoose import that stays takes another name.
+export const PlainModel = model('plain', new Schema({id: String}));
+export const SetModel = model('set', new Schema({id: String, at: {type: String, set: (v) => v}}));
+export const factories = {model};
 
 export const ShortModel = createOrderModel();
 ShortModel.methods.set('logger', logger);

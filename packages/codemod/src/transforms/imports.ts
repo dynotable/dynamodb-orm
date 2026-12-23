@@ -138,6 +138,7 @@ export function isDynamooseBinding(ctx: Context, decl: Node): boolean {
 
 /** Rewrites each use of a dynamoose binding, and drops each binding whose uses were all rewritten. */
 export function transformImports(ctx: Context): void {
+  const kept: {spec: ImportSpecifier; name: string; uses: Identifier[]}[] = [];
   for (const decl of ctx.file.getImportDeclarations()) {
     const module = decl.getModuleSpecifierValue();
     if (DYNAMOOSE_DEEP_IMPORT.test(module)) {
@@ -155,11 +156,21 @@ export function transformImports(ctx: Context): void {
     }
     for (const b of bindingsOf(decl)) {
       // Every use is visited, so each one is rewritten or marked.
-      const done = refsInFile(ctx, b.name)
-        .map((ref) => ctx.claimed.get(ref.compilerNode) ?? rewriteUse(ctx, ref, b.path))
-        .every(Boolean);
-      if (done) ctx.dropImport(decl, b.node);
+      const marked = refsInFile(ctx, b.name).filter(
+        (ref) => !(ctx.claimed.get(ref.compilerNode) ?? rewriteUse(ctx, ref, b.path))
+      );
+      if (marked.length === 0) ctx.dropImport(decl, b.node);
+      else if (Node.isImportSpecifier(b.node) && module !== ctx.options.target)
+        kept.push({spec: b.node, name: b.name.getText(), uses: marked});
     }
+  }
+  // A dynamoose import that stays and the import that replaces its other uses can have the same name.
+  const added = new Set([...ctx.imports, ...ctx.typeImports].map((s) => s.split(' as ').pop()!));
+  for (const {spec, name, uses} of kept) {
+    if (!added.has(name)) continue;
+    const alias = `dynamoose${name[0].toUpperCase()}${name.slice(1)}`;
+    ctx.aliases.set(spec, alias);
+    for (const use of uses) ctx.replace(use, alias);
   }
 }
 
@@ -347,7 +358,8 @@ export function finishImports(ctx: Context): void {
   const decls = ctx.file.getImportDeclarations();
   const lines = new Map<ImportDeclaration, Line | undefined>();
   for (const decl of decls)
-    if (ctx.drops.has(decl)) lines.set(decl, lineOf(decl, ctx.drops.get(decl)!));
+    if (ctx.drops.has(decl) || decl.getNamedImports().some((s) => ctx.aliases.has(s)))
+      lines.set(decl, lineOf(decl, ctx.drops.get(decl) ?? new Set(), ctx.aliases));
 
   const merge = decls.find((d) => {
     const line = lines.has(d) ? lines.get(d) : lineOf(d, new Set());
@@ -401,11 +413,7 @@ export function finishImports(ctx: Context): void {
   const quote = decls[0]?.getModuleSpecifier().getText()[0] ?? "'";
   const extras: string[] = [];
   if ((added.length > 0 || promoted) && merge && mergeLine) {
-    // Each before the first binding it sorts before: a sorted line stays sorted.
-    for (const s of added) {
-      const i = mergeLine.named.findIndex((n) => byLocalName(s, n) < 0);
-      mergeLine.named.splice(i === -1 ? mergeLine.named.length : i, 0, s);
-    }
+    for (const s of added) insertName(mergeLine.named, s);
     lines.set(merge, mergeLine);
   } else if (added.length > 0) {
     extras.push(`import {${added.join(', ')}} from ${quote}${target}${quote};`);
@@ -460,23 +468,35 @@ function byLocalName(a: string, b: string): number {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 
+/** Puts `name` before the first binding it sorts before: a sorted line stays sorted. */
+function insertName(names: string[], name: string): void {
+  const i = names.findIndex((n) => byLocalName(name, n) < 0);
+  names.splice(i === -1 ? names.length : i, 0, name);
+}
+
 interface Line {
   head: string[];
   named: string[];
   namespace: boolean;
 }
 
-/** The import's bindings without the dropped ones, or `undefined` when none is left. */
-function lineOf(decl: ImportDeclaration, dropped: ReadonlySet<Node>): Line | undefined {
+/** The import's bindings without the dropped ones and with their new aliases, or `undefined` when none is left. */
+function lineOf(
+  decl: ImportDeclaration,
+  dropped: ReadonlySet<Node>,
+  aliases?: ReadonlyMap<Node, string>
+): Line | undefined {
   const def = decl.getDefaultImport();
   const ns = decl.getNamespaceImport();
   const head: string[] = [];
   if (def && !dropped.has(def)) head.push(def.getText());
   if (ns && !dropped.has(ns)) head.push(`* as ${ns.getText()}`);
-  const named = decl
-    .getNamedImports()
-    .filter((s) => !dropped.has(s))
-    .map((s) => s.getText());
+  const specs = decl.getNamedImports().filter((s) => !dropped.has(s));
+  const named = specs.filter((s) => !aliases?.has(s)).map((s) => s.getText());
+  for (const s of specs) {
+    const alias = aliases?.get(s);
+    if (alias) insertName(named, `${s.getName()} as ${alias}`);
+  }
   if (head.length === 0 && named.length === 0 && (decl.getImportClause() || dropped.size > 0))
     return undefined;
   return {head, named, namespace: !!(ns && !dropped.has(ns))};
@@ -509,9 +529,8 @@ function rewriteUse(ctx: Context, ref: Identifier, base: string[]): boolean {
       return false;
     }
     // `dynamoose.transaction` as a value (`expect(dynamoose.transaction)`, `vi.mocked(…)`): the spied one. An export
-    // takes only a name, so it gets the TODO below.
-    if (member === 'transaction' && !call) {
-      if (isExportedName(target)) break;
+    // takes only a name, so it exports the function itself.
+    if (member === 'transaction' && !call && !isExportedName(target)) {
       const orm = localName(ctx, 'orm', target);
       if (orm === undefined) {
         ctx.todo(ref, takenMessage('orm'));
