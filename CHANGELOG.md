@@ -2,9 +2,7 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
-## Unreleased
-
-### dynotable-orm-codemod
+## dynotable-orm-codemod 0.1.7
 
 - The codemod sees a use in the short forms `{x}` and `export {x}`. Before, it could delete or rename an import that
   such a form still used, with no TODO, so the converted file did not compile. The same applies to a model and a schema
