@@ -190,8 +190,9 @@ export const Moved = createOrderModel().extend({
     // TODO(dynotable-orm-codemod): populate has no dynotable-orm equivalent
     return (await OrderModel.batchGet([{id}])).populate();
   },
+  // One marker for the parameter and the body: a second run finds it from both.
   // TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger
   logged(id: string, log = dynamoose.logger) {
-    return [id, log];
+    return [id, log, dynamoose.logger];
   }
 });

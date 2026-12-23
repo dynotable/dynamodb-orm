@@ -149,6 +149,5 @@ export function assignOwn() {
 export const Moved = createOrderModel();
 /** Reads one. */
 Moved.methods.set('one', async (id: string) => (await OrderModel.batchGet([{id}])).populate());
-Moved.methods.set('logged', function (id: string, log = dynamoose.logger) {
-  return [id, log];
-});
+// One marker for the parameter and the body: a second run finds it from both.
+Moved.methods.set('logged', (id: string, log = dynamoose.logger) => [id, log, dynamoose.logger]);

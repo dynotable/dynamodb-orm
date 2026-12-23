@@ -245,8 +245,9 @@ describe('unknown shapes', () => {
         86,
         'transaction(): dynotable-orm takes no callback and returns a Promise: await the call instead'
       ],
-      // In a parameter of a function that moves to extend().
-      [152, 'unknown dynamoose use: dynamoose.logger'],
+      // In a parameter and in the body of a function that moves to extend().
+      [153, 'unknown dynamoose use: dynamoose.logger'],
+      [153, 'unknown dynamoose use: dynamoose.logger'],
       [2, 'no dynotable-orm type for ModelType (@acme/dynamoose/dist/General)'],
       // A scoped dynamoose that is not installed: without its types, a model is not recognised.
       [
@@ -260,13 +261,13 @@ describe('unknown shapes', () => {
     const second = await migrate({tsconfig: tsconfig('todo', 'output'), dryRun: true});
     expect(second.changed).toEqual([]);
     // Less the 2 of type-imports.ts: the rewrite that needed the value is done, and its marker stays.
-    expect(second.todos).toHaveLength(71);
+    expect(second.todos).toHaveLength(72);
   });
 
   it('make the CLI exit 1 and list them', async () => {
     const lines: string[] = [];
     expect(await main([tsconfig('todo', 'input'), '--dry-run'], (l) => lines.push(l))).toBe(1);
-    expect(lines).toContain('73 TODO(s) left in the code:');
+    expect(lines).toContain('74 TODO(s) left in the code:');
     expect(
       lines.filter((l) => l.includes('unknown.ts:8 unknown dynamoose use: dynamoose.logger'))
     ).toHaveLength(1);

@@ -163,29 +163,34 @@ export class Context {
   }
 
   /**
-   * Records a TODO and marks the enclosing statement with it once, so a second run adds nothing. A parameter or a
-   * type of an object literal's method marks the method.
+   * Records a TODO and marks the enclosing statement with it once. A parameter or a type of an object literal's
+   * method marks the method. A marker further out counts too: a rewrite can move one there, and a second run must
+   * add nothing.
    */
   todo(node: Node, text: string): void {
     // A message can quote multi-line source; the line comment must stay one line.
     const message = text.replace(/\s+/g, ' ');
-    const statement = Node.isStatement(node)
-      ? node
-      : (node.getFirstAncestor((a) => Node.isStatement(a) || isObjectMethod(a)) ?? node);
+    const enclosing = [node, ...node.getAncestors()].filter(
+      (n) => Node.isStatement(n) || isObjectMethod(n)
+    );
     this.todos.push({file: this.file.getFilePath(), line: node.getStartLineNumber(), message});
     const comment = `// ${TODO}${message}`;
-    const start = statement.getStart();
+    const start = (enclosing[0] ?? node).getStart();
     const key = `${start}\0${comment}`;
     if (this.marked.has(key)) return;
     this.marked.add(key);
+    const marker = `${comment}\n${this.indentAt(start)}`;
+    if (!enclosing.some((n) => this.commentsAbove(n).includes(comment)))
+      this.edits.push({start, end: start, text: () => marker, about: node});
+  }
+
+  private commentsAbove(node: Node): string[] {
     // A marker on the line of the token before (a loop body without braces) is that token's trailing comment.
-    const pos = statement.getFullStart();
-    const present = [
+    const pos = node.getFullStart();
+    return [
       ...(ts.getTrailingCommentRanges(this.full, pos) ?? []),
       ...(ts.getLeadingCommentRanges(this.full, pos) ?? [])
-    ].some((r) => this.full.slice(r.pos, r.end) === comment);
-    const marker = `${comment}\n${this.indentAt(start)}`;
-    if (!present) this.edits.push({start, end: start, text: () => marker, about: node});
+    ].map((r) => this.full.slice(r.pos, r.end));
   }
 
   /** The whitespace before `pos` on its line. */

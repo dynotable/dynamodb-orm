@@ -77,7 +77,7 @@ npx dynotable-orm-codemod tsconfig.json --zod @acme/shared/zod
 ```
 
 The exit code is 0 when nothing is left to do, 1 when a TODO is left, and 2 for a bad command line. Each
-TODO is a comment above the statement, and the run lists them all:
+TODO is a comment above the statement or the method, and the run lists them all:
 
 ```text
 // TODO(dynotable-orm-codemod): transaction get has no equivalent: read the item with get() or batchGet()
