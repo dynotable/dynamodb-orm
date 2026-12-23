@@ -2,6 +2,17 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
+## 0.3.0
+
+### dynotable-orm
+
+- New method `pages()` on a query and a scan: `for await (const page of M.query('id').eq('x').pages())` reads page
+  by page. Each page is one request, sent when the loop asks for it, and has the shape of a one-page `exec()`
+  result. `break` stops the requests, and each loop starts again at the first page. `pages({client, abortSignal})`
+  sets the client and the abort signal of every request.
+- `pages()` after `all()`, `count()` or `parallel()` throws an `ExpressionError`. The last two also do not compile.
+- `exec()` does not change: it sends the same requests and gives the same results.
+
 ## dynotable-orm-codemod 0.1.3
 
 - `x.save()` is proven by the rule `x.delete()`, `x.withDefaults()` and `spyOn(x, 'save')` already used, so the
