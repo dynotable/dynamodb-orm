@@ -2,6 +2,15 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
+## dynotable-orm 0.4.1
+
+- An abort during the `all(delay)` wait or the backoff of a batch call rejects the call itself. Before, the SDK
+  rejected the next request, after it got credentials: a slow refresh delayed the rejection, and a failed refresh
+  gave its own error. The error is an `AbortError` with the message "Request aborted" and the signal's reason as
+  `cause`.
+- `pages()` copies a start key in DynamoDB's own form (`{id: {S: 'x'}}`) at the call. Before, a later change to that
+  object changed the first request.
+
 ## dynotable-orm-codemod 0.1.5
 
 - A method that moves into `.extend({...})` keeps the value of its multi-line strings. Before, the codemod also
