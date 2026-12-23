@@ -65,7 +65,8 @@ export interface ModelOptions<Item = Record<string, unknown>> {
   client?: DynamoDBClient;
   /**
    * How many times `batchGet`, `batchPut` and `batchDelete` send again what DynamoDB left unprocessed, with
-   * backoff. `0` returns it at once, as dynamoose does. @default 5
+   * backoff. `0` sends each request once. If any are left after the retries, the call throws an
+   * `UnprocessedError`, or returns them with `returnUnprocessed: true`. @default 5
    */
   batchRetries?: number;
   /** The storage of a Date that `dates` and the field's own storage leave unset, timestamps included. @default 'milliseconds', as dynamoose */

@@ -29,6 +29,7 @@ import type {
   AnyModelTypes as Types,
   BatchGetOptions,
   BatchGetResponse,
+  BatchOptions,
   CallOptions,
   ConditionFailureOptions,
   ConditionInput,
@@ -140,7 +141,8 @@ export interface Model<Name extends string = string, T extends Types = Types> {
 
   /**
    * Reads up to 100 keys per `BatchGetItem`, the chunks in parallel. Keys DynamoDB leaves unprocessed are
-   * sent again with backoff; those still unread at the end are in `unprocessedKeys`. Two equal keys throw before sending.
+   * sent again with backoff. If any are left after the retries, the call throws an `UnprocessedError`, or returns
+   * their stored keys in `unprocessedKeys` with `returnUnprocessed`. Two equal keys throw before sending.
    */
   batchGet<const A extends readonly Attribute<T>[]>(
     keys: readonly Key<T>[],
@@ -150,15 +152,21 @@ export interface Model<Name extends string = string, T extends Types = Types> {
     keys: readonly Key<T>[],
     options?: BatchGetOptions<T['item']>
   ): Promise<BatchGetResponse<T['item']>>;
-  /** Writes each item as `create` with `overwrite` does, 25 per `BatchWriteItem`, retried as `batchGet`. Every item is validated before anything is sent. */
+  /**
+   * Writes each item as `create` with `overwrite` does, 25 per `BatchWriteItem`. Retries and throws as `batchGet`;
+   * with `returnUnprocessed`, `unprocessedItems` holds the given items. Every item is validated before anything is sent.
+   */
   batchPut(
     items: readonly WriteItem<T>[],
-    options?: CallOptions
+    options?: BatchOptions
   ): Promise<{unprocessedItems: WriteItem<T>[]}>;
-  /** Deletes 25 keys per `BatchWriteItem`, retried as `batchGet`. `unprocessedItems` holds the stored keys. */
+  /**
+   * Deletes 25 keys per `BatchWriteItem`. Retries and throws as `batchGet`; with `returnUnprocessed`,
+   * `unprocessedItems` holds the stored keys.
+   */
   batchDelete(
     keys: readonly Key<T>[],
-    options?: CallOptions
+    options?: BatchOptions
   ): Promise<{unprocessedItems: Record<string, unknown>[]}>;
 
   /** Entries for `transaction([...])`: each resolves to the raw `TransactWriteItem` the request would hold. */
@@ -431,28 +439,36 @@ export function model(
 
     async batchGet(keys: readonly unknown[], opts: BatchGetOptions = {}) {
       const p = plan();
+      // The caller can change its array while the call runs. Not a spread: it would split a string into characters.
+      const inputs = keys.slice();
       return batchGet(
         context,
-        keys.map((k) => keyOf(p, k)),
+        inputs,
+        inputs.map((k) => keyOf(p, k)),
         opts
       );
     },
 
-    async batchPut(items: readonly Record<string, unknown>[], opts: CallOptions = {}) {
+    async batchPut(items: readonly Record<string, unknown>[], opts: BatchOptions = {}) {
       const p = plan();
+      // The caller can change its array while the call runs. Not a spread: it would split a string into characters.
+      const inputs = items.slice();
       // Async, so an item that throws while the array is built rejects instead: an earlier item's pending
       // validation is still awaited by Promise.all, and its rejection is handled.
       const stored = await Promise.all(
-        items.map(async (item) => toStoredItem(p, item, {isNew: true}))
+        inputs.map(async (item) => toStoredItem(p, item, {isNew: true}))
       );
-      return batchPut(context, items, stored, opts);
+      return batchPut(context, inputs, stored, opts);
     },
 
-    async batchDelete(keys: readonly unknown[], opts: CallOptions = {}) {
+    async batchDelete(keys: readonly unknown[], opts: BatchOptions = {}) {
       const p = plan();
+      // The caller can change its array while the call runs. Not a spread: it would split a string into characters.
+      const inputs = keys.slice();
       return batchDelete(
         context,
-        keys.map((k) => keyOf(p, k)),
+        inputs,
+        inputs.map((k) => keyOf(p, k)),
         opts
       );
     },

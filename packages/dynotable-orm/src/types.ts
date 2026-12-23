@@ -293,12 +293,19 @@ export interface DeleteOptions extends CallOptions, ConditionFailureOptions {
   rawKey?: boolean;
   return?: null | 'request';
 }
-export interface BatchGetOptions<Item = Record<string, unknown>> extends CallOptions {
+export interface BatchOptions extends CallOptions {
+  /** Return what DynamoDB left unprocessed after the retries, where the default throws an `UnprocessedError`. */
+  returnUnprocessed?: boolean;
+}
+export interface BatchGetOptions<Item = Record<string, unknown>> extends BatchOptions {
   /** The key attributes are read too, so each item can take its key's position. */
   attributes?: readonly (keyof Item & string)[];
   consistent?: boolean;
 }
-/** The items found, in the order of the keys. `unprocessedKeys` holds the stored keys DynamoDB left unread after the retries. */
+/**
+ * The items found, in the order of the keys. `unprocessedKeys` holds the stored keys DynamoDB left unprocessed after
+ * the retries. It is always empty without `returnUnprocessed`.
+ */
 export type BatchGetResponse<T> = T[] & {unprocessedKeys: Record<string, unknown>[]};
 
 export interface TransactionOptions extends CallOptions {

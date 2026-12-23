@@ -1,7 +1,13 @@
 export {getClient, setClient, setDefaults} from './client.js';
 export {converter, toJSON} from './compat.js';
 export {Condition} from './condition.js';
-export {ConfigError, ExpressionError, isConditionalCheckFailed, ValidationError} from './errors.js';
+export {
+  ConfigError,
+  ExpressionError,
+  isConditionalCheckFailed,
+  UnprocessedError,
+  ValidationError
+} from './errors.js';
 export {type DateStorage, MarshallError} from './marshall.js';
 export {type Model, model} from './model.js';
 export type {
@@ -19,6 +25,7 @@ export type {
   AnyModel,
   BatchGetOptions,
   BatchGetResponse,
+  BatchOptions,
   CallOptions,
   ConditionFailureOptions,
   ConditionInput,

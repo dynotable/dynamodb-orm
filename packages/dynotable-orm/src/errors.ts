@@ -14,6 +14,36 @@ export class ExpressionError extends Error {
   override readonly name = 'ExpressionError';
 }
 
+/**
+ * DynamoDB left keys or items of a `batchGet`, `batchPut` or `batchDelete` unprocessed after the retries. The call's
+ * other keys and items are processed. The message holds no key and no item.
+ */
+export class UnprocessedError extends Error {
+  override readonly name = 'UnprocessedError';
+  // `#` fields, because a logger prints an error's own enumerable properties, and these hold records.
+  readonly #unprocessed: unknown[];
+  readonly #items: Record<string, unknown>[] | undefined;
+
+  constructor(message: string, unprocessed: unknown[], items?: Record<string, unknown>[]) {
+    super(message);
+    this.#unprocessed = unprocessed;
+    this.#items = items;
+  }
+
+  /**
+   * The keys or items left unprocessed, as the caller passed them and in that order. To pass them again, cast them:
+   * `e.unprocessed as KeyInputOf<typeof M>[]`, or `CreateInputOf<typeof M>[]` for a `batchPut`.
+   */
+  get unprocessed(): unknown[] {
+    return this.#unprocessed;
+  }
+
+  /** The items a `batchGet` read, in the order of the keys. `undefined` for a `batchPut` and a `batchDelete`. */
+  get items(): Record<string, unknown>[] | undefined {
+    return this.#items;
+  }
+}
+
 // The type name dynamoose's messages give a value (utils/type_name).
 const typeName = (v: unknown): string =>
   v === null
