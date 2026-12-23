@@ -31,6 +31,8 @@ const CALLBACK = (name: string) =>
   `methods.set('${name}'): the last parameter is a callback, which dynamoose passes when the caller gives none and a dynotable-orm method never gets: return a Promise instead, then run again`;
 const BATCH = (name: string) =>
   `${name}(): dynotable-orm takes no return setting and always sends the request: drop return, or build the request by hand`;
+const UNPROCESSED = (name: string) =>
+  `${name}: dynotable-orm's batch calls throw an UnprocessedError when keys or items are left after the retries: drop this check, or pass {returnUnprocessed: true} to the call`;
 const tsconfig = (name: string, side: 'input' | 'output') =>
   join(fixtures, name, `tsconfig.${side}.json`);
 const expected = (name: string) =>
@@ -216,6 +218,15 @@ describe('unknown shapes', () => {
       [94, BATCH('batchPut')],
       [95, BATCH('batchDelete')],
       [104, BATCH('batchGet')],
+      // What a batch call left unprocessed: a member, then declared patterns.
+      [110, UNPROCESSED('unprocessedKeys')],
+      [113, UNPROCESSED('unprocessedItems')],
+      [117, UNPROCESSED('unprocessedItems')],
+      // The annotation's type hides the batch result.
+      [132, UNPROCESSED('unprocessedItems')],
+      // Assigned patterns: in a retry loop, then with a shorthand key.
+      [123, UNPROCESSED('unprocessedItems')],
+      [128, UNPROCESSED('unprocessedItems')],
       [
         65,
         "(e as {code?: string}).code === 'ConditionalCheckFailedException': the SDK error has no code, so this never matched; if a failed condition is meant, use isConditionalCheckFailed(e)"
@@ -245,13 +256,13 @@ describe('unknown shapes', () => {
     const second = await migrate({tsconfig: tsconfig('todo', 'output'), dryRun: true});
     expect(second.changed).toEqual([]);
     // Less the 2 of type-imports.ts: the rewrite that needed the value is done, and its marker stays.
-    expect(second.todos).toHaveLength(63);
+    expect(second.todos).toHaveLength(69);
   });
 
   it('make the CLI exit 1 and list them', async () => {
     const lines: string[] = [];
     expect(await main([tsconfig('todo', 'input'), '--dry-run'], (l) => lines.push(l))).toBe(1);
-    expect(lines).toContain('65 TODO(s) left in the code:');
+    expect(lines).toContain('71 TODO(s) left in the code:');
     expect(
       lines.filter((l) => l.includes('unknown.ts:8 unknown dynamoose use: dynamoose.logger'))
     ).toHaveLength(1);

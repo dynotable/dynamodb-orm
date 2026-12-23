@@ -132,3 +132,50 @@ export async function maybeRequest(id: string, settings: {return: 'request'; con
   // TODO(dynotable-orm-codemod): batchGet(): dynotable-orm takes no return setting and always sends the request: drop return, or build the request by hand
   return OrderModel.batchGet([{id}], settings);
 }
+
+// dynamoose resolves with what is left unprocessed; dynotable-orm's batch calls throw.
+export async function readKeys(id: string) {
+  const r = await OrderModel.batchGet([{id}]);
+  // TODO(dynotable-orm-codemod): unprocessedKeys: dynotable-orm's batch calls throw an UnprocessedError when keys or items are left after the retries: drop this check, or pass {returnUnprocessed: true} to the call
+  return r.unprocessedKeys;
+}
+export async function putOnce(id: string) {
+  // TODO(dynotable-orm-codemod): unprocessedItems: dynotable-orm's batch calls throw an UnprocessedError when keys or items are left after the retries: drop this check, or pass {returnUnprocessed: true} to the call
+  const {unprocessedItems} = await OrderModel.batchPut([{id}]);
+  return unprocessedItems;
+}
+export async function deleteOnce(id: string) {
+  // TODO(dynotable-orm-codemod): unprocessedItems: dynotable-orm's batch calls throw an UnprocessedError when keys or items are left after the retries: drop this check, or pass {returnUnprocessed: true} to the call
+  const {'unprocessedItems': left} = await OrderModel.batchDelete([{id}]);
+  return left;
+}
+export async function putAll(ids: string[]) {
+  let pending: object[] = ids.map((id) => ({id}));
+  while (pending.length > 0) {
+    // TODO(dynotable-orm-codemod): unprocessedItems: dynotable-orm's batch calls throw an UnprocessedError when keys or items are left after the retries: drop this check, or pass {returnUnprocessed: true} to the call
+    ({unprocessedItems: pending} = await OrderModel.batchPut(pending));
+  }
+}
+export async function deleteAll(id: string) {
+  let unprocessedItems: object[];
+  // TODO(dynotable-orm-codemod): unprocessedItems: dynotable-orm's batch calls throw an UnprocessedError when keys or items are left after the retries: drop this check, or pass {returnUnprocessed: true} to the call
+  ({unprocessedItems} = await OrderModel.batchDelete([{id}]));
+  return unprocessedItems;
+}
+export async function putTyped(id: string) {
+  // TODO(dynotable-orm-codemod): unprocessedItems: dynotable-orm's batch calls throw an UnprocessedError when keys or items are left after the retries: drop this check, or pass {returnUnprocessed: true} to the call
+  const {unprocessedItems: left}: {unprocessedItems: unknown[]} = await OrderModel.batchPut([{id}]);
+  return left;
+}
+
+// The caller's own object: not a batch result.
+const own = {unprocessedItems: ['a']};
+export function readOwn() {
+  const {unprocessedItems: mine} = own;
+  return mine;
+}
+export function assignOwn() {
+  let mine: string[];
+  ({unprocessedItems: mine} = own);
+  return mine;
+}

@@ -103,3 +103,44 @@ export async function requests(id: string) {
 export async function maybeRequest(id: string, settings: {return: 'request'; consistent: true} | {consistent: false}) {
   return OrderModel.batchGet([{id}], settings);
 }
+
+// dynamoose resolves with what is left unprocessed; dynotable-orm's batch calls throw.
+export async function readKeys(id: string) {
+  const r = await OrderModel.batchGet([{id}]);
+  return r.unprocessedKeys;
+}
+export async function putOnce(id: string) {
+  const {unprocessedItems} = await OrderModel.batchPut([{id}]);
+  return unprocessedItems;
+}
+export async function deleteOnce(id: string) {
+  const {'unprocessedItems': left} = await OrderModel.batchDelete([{id}]);
+  return left;
+}
+export async function putAll(ids: string[]) {
+  let pending: object[] = ids.map((id) => ({id}));
+  while (pending.length > 0) {
+    ({unprocessedItems: pending} = await OrderModel.batchPut(pending));
+  }
+}
+export async function deleteAll(id: string) {
+  let unprocessedItems: object[];
+  ({unprocessedItems} = await OrderModel.batchDelete([{id}]));
+  return unprocessedItems;
+}
+export async function putTyped(id: string) {
+  const {unprocessedItems: left}: {unprocessedItems: unknown[]} = await OrderModel.batchPut([{id}]);
+  return left;
+}
+
+// The caller's own object: not a batch result.
+const own = {unprocessedItems: ['a']};
+export function readOwn() {
+  const {unprocessedItems: mine} = own;
+  return mine;
+}
+export function assignOwn() {
+  let mine: string[];
+  ({unprocessedItems: mine} = own);
+  return mine;
+}

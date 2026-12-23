@@ -142,11 +142,52 @@ export function transformModels(ctx: Context): void {
       name === 'serializeMany'
     ) {
       ctx.todo(pa, `${name} has no dynotable-orm equivalent`);
-    } else if (!KEPT.has(name) || isItemMember(pa)) {
+    } else if (UNPROCESSED.has(name)) ctx.todo(pa, unprocessedMessage(name));
+    else if (!KEPT.has(name) || isItemMember(pa)) {
       ctx.todo(pa, `unknown dynamoose member: ${name}`);
     }
   }
+  unprocessedPatterns(ctx);
 }
+
+/** What a dynamoose batch call resolves with, where dynotable-orm's throws. */
+const UNPROCESSED = new Set(['unprocessedKeys', 'unprocessedItems']);
+
+const unprocessedMessage = (name: string): string =>
+  `${name}: dynotable-orm's batch calls throw an UnprocessedError when keys or items are left after the retries: drop this check, or pass {returnUnprocessed: true} to the call`;
+
+/** Marks `const {unprocessedItems} = await M.batchPut(…)` and `({unprocessedItems: x} = await M.batchPut(…))`. */
+function unprocessedPatterns(ctx: Context): void {
+  const mark = (node: Node, key: string, source: Type) => {
+    if (UNPROCESSED.has(key) && fromDynamoose(source.getProperty(key)))
+      ctx.todo(node, unprocessedMessage(key));
+  };
+  for (const pattern of ctx.file.getDescendantsOfKind(SyntaxKind.ObjectBindingPattern)) {
+    const parent = pattern.getParent();
+    // The pattern of an annotated declaration has the annotation's type, which hides the batch result.
+    const source = (Node.isVariableDeclaration(parent) && parent.getInitializer()) || pattern;
+    for (const e of pattern.getElements()) {
+      if (!e.getDotDotDotToken())
+        mark(e, keyText(e.getPropertyNameNode() ?? e.getNameNode()), source.getType());
+    }
+  }
+  for (const assignment of ctx.file.getDescendantsOfKind(SyntaxKind.BinaryExpression)) {
+    const left = assignment.getLeft();
+    if (
+      assignment.getOperatorToken().getKind() !== SyntaxKind.EqualsToken ||
+      !Node.isObjectLiteralExpression(left)
+    )
+      continue;
+    for (const p of left.getProperties()) {
+      if (Node.isPropertyAssignment(p) || Node.isShorthandPropertyAssignment(p))
+        mark(p, keyText(p.getNameNode()), assignment.getRight().getType());
+    }
+  }
+}
+
+/** The key a property name node names, without the quotes of a string literal. */
+const keyText = (name: Node): string =>
+  Node.isStringLiteral(name) ? name.getLiteralValue() : name.getText();
 
 /**
  * Test shapes that name a model as the class of its items: `expect.any(M)` and `toBeInstanceOf(M)` become
@@ -875,11 +916,7 @@ function boundPaths(pattern: Node, prefix: string): string[] {
   if (Node.isObjectBindingPattern(pattern))
     return pattern.getElements().flatMap((e) => {
       if (e.getDotDotDotToken()) return [];
-      const property = e.getPropertyNameNode();
-      const key = Node.isStringLiteral(property)
-        ? property.getLiteralValue()
-        : (property ?? e.getNameNode()).getText();
-      const path = `${prefix}.${key}`;
+      const path = `${prefix}.${keyText(e.getPropertyNameNode() ?? e.getNameNode())}`;
       return [path, ...boundPaths(e.getNameNode(), path)];
     });
   if (Node.isArrayBindingPattern(pattern))
