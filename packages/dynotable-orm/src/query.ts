@@ -6,7 +6,7 @@ import {ExpressionContext, type KeyNode} from './expression/compile.js';
 import {type ConditionNode, renderCondition, renderOperand} from './expression/condition-ast.js';
 import {findBestIndex, type TableKey} from './find-best-index.js';
 import {isPlainObject, marshallValue, unmarshallItem} from './marshall.js';
-import {fromStoredItem} from './pipeline.js';
+import {deepCopy, fromStoredItem} from './pipeline.js';
 import type {IndexPlan, Plan} from './plan.js';
 import type {
   AnyModel,
@@ -407,7 +407,7 @@ export class Retriever<
       throw new ExpressionError('pages() reads one position at a time: remove parallel()');
     const p = this.context.plan();
     // A copy: a start key in stored form is the caller's own object.
-    const input = structuredClone(this.request(p));
+    const input = deepCopy(this.request(p)) as ReturnType<typeof this.request>;
     const client = this.context.client(options);
     const {abortSignal} = options;
     const {kind} = this;
