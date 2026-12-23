@@ -14,15 +14,15 @@ See the [migration guide](docs/migration-from-dynamoose.md#allowlisted-differenc
 The schema runs its refinements on each whole-item write. The Zod 4 adapter also lets you mark keys,
 indexes and Date storage on fields and validates update paths individually.
 
-In the 2026-11-06 CPU benchmark with a stub client, dynotable-orm ran creates and updates on a schema
-of about 60 attributes 93 to 854 times as fast as dynamoose 4.2.0. It matched or exceeded the speed
-of hand-written AWS SDK code. The SDK was faster on some calls on a 5-attribute schema. The libraries
+In the 2026-12-23 CPU benchmark with a stub client, dynotable-orm ran creates and updates on a schema
+of about 60 attributes 123 to 1,220 times as fast as dynamoose 4.2.0. It matched or exceeded the speed
+of hand-written AWS SDK code. The SDK was faster on most calls on a 5-attribute schema. The libraries
 do different work on reads. Dynamoose checks each attribute's type. dynotable-orm skips that check.
 See [benchmarks](docs/benchmarks.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/benchmark-order-dark.svg">
-  <img alt="Bar chart, calls per second on a 60-attribute schema, higher is better. Create: dynotable-orm 23,300, hand-written AWS SDK 20,100, dynamoose 256. Get: dynotable-orm 107,000, hand-written AWS SDK 84,300, dynamoose 281. Update: dynotable-orm 69,400, hand-written AWS SDK 66,800, dynamoose 78.8. Query of 100 items: dynotable-orm 1,070, hand-written AWS SDK 836, dynamoose 3.76." src="docs/assets/benchmark-order-light.svg" width="800">
+  <img alt="Bar chart, calls per second on a 60-attribute schema, higher is better. Create: dynotable-orm 23,400, hand-written AWS SDK 19,800, dynamoose 181. Get: dynotable-orm 104,000, hand-written AWS SDK 72,500, dynamoose 194. Update: dynotable-orm 69,000, hand-written AWS SDK 64,600, dynamoose 57.1. Query of 100 items: dynotable-orm 1,040, hand-written AWS SDK 673, dynamoose 2.82." src="docs/assets/benchmark-order-light.svg" width="800">
 </picture>
 
 | package                 | what it is                                          |

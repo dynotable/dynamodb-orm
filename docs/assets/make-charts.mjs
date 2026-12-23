@@ -19,10 +19,10 @@ const figures = {
       'Each panel has its own scale.'
     ],
     panels: [
-      ['create', {[LIB]: 23304, [SDK]: 20075, dynamoose: 256}],
-      ['get', {[LIB]: 107452, [SDK]: 84281, dynamoose: 281}],
-      ['update', {[LIB]: 69360, [SDK]: 66819, dynamoose: 78.8}],
-      ['query of 100 items', {[LIB]: 1068, [SDK]: 836, dynamoose: 3.76}]
+      ['create', {[LIB]: 23377, [SDK]: 19792, dynamoose: 181}],
+      ['get', {[LIB]: 104200, [SDK]: 72540, dynamoose: 194}],
+      ['update', {[LIB]: 69043, [SDK]: 64575, dynamoose: 57.1}],
+      ['query of 100 items', {[LIB]: 1037, [SDK]: 673, dynamoose: 2.82}]
     ]
   },
   small: {
@@ -35,41 +35,41 @@ const figures = {
       [
         'create',
         {
-          [LIB]: 1e6 / 1.6,
-          [SDK]: 1e6 / 1.39,
-          dynamoose: 1e6 / 191,
-          ElectroDB: 1e6 / 34.4,
-          'dynamodb-toolbox': 1e6 / 11.5
+          [LIB]: 1e6 / 2.03,
+          [SDK]: 1e6 / 1.58,
+          dynamoose: 1e6 / 218,
+          ElectroDB: 1e6 / 28.2,
+          'dynamodb-toolbox': 1e6 / 10.9
         }
       ],
       [
         'get',
         {
-          [LIB]: 1e6 / 0.671,
-          [SDK]: 1e6 / 0.935,
-          dynamoose: 1e6 / 254,
-          ElectroDB: 1e6 / 21.6,
-          'dynamodb-toolbox': 1e6 / 9.08
+          [LIB]: 1e6 / 0.988,
+          [SDK]: 1e6 / 1.19,
+          dynamoose: 1e6 / 205,
+          ElectroDB: 1e6 / 19.9,
+          'dynamodb-toolbox': 1e6 / 9.55
         }
       ],
       [
         'update',
         {
-          [LIB]: 1e6 / 1.49,
-          [SDK]: 1e6 / 0.972,
-          dynamoose: 1e6 / 238,
-          ElectroDB: 1e6 / 34.7,
-          'dynamodb-toolbox': 1e6 / 15.1
+          [LIB]: 1e6 / 2.25,
+          [SDK]: 1e6 / 1.26,
+          dynamoose: 1e6 / 304,
+          ElectroDB: 1e6 / 36.8,
+          'dynamodb-toolbox': 1e6 / 16.5
         }
       ],
       [
         'query of 100 items',
         {
-          [LIB]: 1e6 / 28.3,
-          [SDK]: 1e6 / 26.5,
-          dynamoose: 1e6 / 6290,
-          ElectroDB: 1e6 / 173,
-          'dynamodb-toolbox': 1e6 / 460
+          [LIB]: 1e6 / 35.6,
+          [SDK]: 1e6 / 26.7,
+          dynamoose: 1e6 / 7430,
+          ElectroDB: 1e6 / 158,
+          'dynamodb-toolbox': 1e6 / 489
         }
       ]
     ]
