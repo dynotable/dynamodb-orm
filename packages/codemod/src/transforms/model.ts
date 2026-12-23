@@ -676,7 +676,7 @@ function extendMethods(ctx: Context, handled: Set<Node>): void {
     const typeNode = decl.getTypeNode();
     if (typeNode) ctx.replace([decl.getNameNode().getEnd(), typeNode.getEnd()], '');
     ctx.replace(init, () => {
-      const body = methods.map((m) => indentLines(m!.render(), `${indent}  `)).join(',\n');
+      const body = methods.map((m) => indentLines(ctx, m!.render(), `${indent}  `)).join(',\n');
       return `${ctx.text(base)}.extend({\n${body}\n${indent}})`;
     });
     for (const call of calls) ctx.remove(call.getParentOrThrow());
@@ -789,7 +789,7 @@ function method(ctx: Context, decl: VariableDeclaration, call: CallExpression): 
       const params = methodParameters(ctx, f);
       const block = Node.isBlock(body)
         ? ctx.text(body)
-        : `{\n${indentLines(`${ctx.markers(body)}return `, '  ')}${ctx.text(body)};\n}`;
+        : `{\n${indentLines(ctx, `${ctx.markers(body)}return `, '  ')}${ctx.text(body)};\n}`;
       return `${docs}${ctx.markers(f)}${f.isAsync() ? 'async ' : ''}${Node.isFunctionExpression(f) && f.isGenerator() ? '*' : ''}${key}${
         types.length > 0 ? `<${types.join(', ')}>` : ''
       }(${params.join(', ')})${returns ? `: ${ctx.text(returns)}` : ''} ${block}`;
@@ -947,8 +947,8 @@ const hasOwnThis = (f: ArrowFunction) =>
   f.getDescendantsOfKind(SyntaxKind.ThisKeyword).some((t) => scopeOf(t) === scopeOf(f));
 
 /** Indents the text of a method, except the lines that start inside a string, where the indent is part of the value. */
-function indentLines(text: string, indent: string): string {
-  const inString = linesInStrings(text);
+function indentLines(ctx: Context, text: string, indent: string): string {
+  const inString = linesInStrings(ctx, text);
   return text
     .split('\n')
     .map((line, i) => {
@@ -959,15 +959,16 @@ function indentLines(text: string, indent: string): string {
 }
 
 /** The lines of a method's text that start inside a template or a string with a line continuation. */
-function linesInStrings(text: string): Set<number> {
-  const prefix = '({';
-  const file = ts.createSourceFile('method.ts', `${prefix}${text}})`, ts.ScriptTarget.Latest);
+function linesInStrings(ctx: Context, text: string): Set<number> {
+  const source = `({${text}})`;
+  // The path tells a .tsx file, where an apostrophe in JSX text starts no string.
+  const file = ts.createSourceFile(ctx.file.getFilePath(), source, ts.ScriptTarget.Latest);
+  const lineAt = (pos: number) => source.slice(0, pos).split('\n').length - 1;
   const lines = new Set<number>();
   const visit = (node: ts.Node): void => {
     if (ts.isStringLiteral(node) || ts.isTemplateLiteralToken(node)) {
-      const first = file.getLineAndCharacterOfPosition(node.getStart(file)).line;
-      const last = file.getLineAndCharacterOfPosition(node.end).line;
-      for (let line = first + 1; line <= last; line++) lines.add(line);
+      const last = lineAt(node.end);
+      for (let line = lineAt(node.getStart(file)) + 1; line <= last; line++) lines.add(line);
     }
     ts.forEachChild(node, visit);
   };
