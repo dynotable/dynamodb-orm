@@ -2,6 +2,25 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
+## 0.4.0
+
+### dynotable-orm
+
+- **Breaking:** `batchGet`, `batchPut` and `batchDelete` throw an `UnprocessedError` when DynamoDB leaves keys or
+  items unprocessed after the retries. Before, the call resolved, and only `unprocessedKeys` or `unprocessedItems`
+  showed it. `e.unprocessed` holds the keys or items as you passed them, and `e.items` the items a `batchGet` read.
+  Pass `{returnUnprocessed: true}` to get the old result. Code that sets `batchRetries: 0` and retries on its own
+  needs this option.
+- A caller can change its array while a batch call runs. Before, a `batchPut` could lose the unprocessed items.
+- An abort during the `all(delay)` wait or the backoff of `batchGet`, `batchPut` and `batchDelete` rejects the call
+  at once. Before, it took effect only when the next request was sent. The error is still the SDK's `AbortError`.
+
+## dynotable-orm-codemod 0.1.4
+
+- A read of `unprocessedKeys` or `unprocessedItems` on a dynamoose batch result gets a TODO, because the call now
+  throws instead. The migration guide names the reads that it can miss. The TODO names `returnUnprocessed`, which
+  needs `dynotable-orm` 0.4.0.
+
 ## 0.3.0
 
 ### dynotable-orm
