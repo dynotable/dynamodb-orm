@@ -97,7 +97,7 @@ const isEmptyKey = (key: Record<string, unknown>) => Object.keys(key).length ===
 
 /**
  * A query or a scan, built with the dynamoose chain. Calls change the instance and return it.
- * Nothing is sent until `exec()`.
+ * Nothing is sent until `exec()`, or until a loop over `pages()` starts.
  */
 export class Retriever<
   Kd extends Kind,
@@ -384,6 +384,46 @@ export class Retriever<
       ? await Promise.all(Array.from({length: parallel}, (_, Segment) => pages({Segment})))
       : [await pages({})];
     return this.response(p, segments, times, count) as never;
+  }
+
+  /**
+   * The result page by page, for `for await`. Each page is one request, sent when the loop asks for it, and has the
+   * shape of a one-page `exec()` result. An empty page is still given. `limit()` is the maximum page size before the
+   * filter, not a total. Each loop starts again at the first page. This call reads the chain, the client and the
+   * table name: a later change to them has no effect. `client` and `abortSignal` apply to every request. Throws an
+   * `ExpressionError` after `all()`, `count()` or `parallel()`.
+   */
+  pages<Q extends 'query' | 'scan'>(
+    this: Retriever<Q, T, Out, K, false>,
+    options: CallOptions = {}
+  ): AsyncIterable<Response<Q, Out>> {
+    const {count, all, parallel} = this.settings;
+    if (count)
+      throw new ExpressionError(
+        'pages() has no items to give after count(): use count().all().exec()'
+      );
+    if (all) throw new ExpressionError('pages() already reads every page: remove all()');
+    if (parallel !== undefined)
+      throw new ExpressionError('pages() reads one position at a time: remove parallel()');
+    const p = this.context.plan();
+    const input = this.request(p);
+    const client = this.context.client(options);
+    const {abortSignal} = options;
+    const {kind} = this;
+    const response = (segment: Segment) => this.response(p, [segment], 1);
+    return {
+      async *[Symbol.asyncIterator]() {
+        // A copy: a client can change its input in place, and later pages and loops start from `input`.
+        let next = {...input};
+        do {
+          const page = await sendRequest(client, kind, next, abortSignal);
+          const {Items: items = [], Count: counted = 0, ScannedCount: scanned = 0} = page;
+          const last = page.LastEvaluatedKey;
+          next = {...input, ExclusiveStartKey: last};
+          yield response({items, counted, scanned, last}) as never;
+        } while (next.ExclusiveStartKey);
+      }
+    };
   }
 
   /** The result of these segments. Reads no `settings`: the chain can change after its requests are built. */

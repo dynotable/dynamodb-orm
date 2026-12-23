@@ -45,6 +45,14 @@ describe('query and scan on DynamoDB Local', () => {
     expect(queries()).toBe(2);
   });
 
+  it('reads page by page with pages()', async () => {
+    const pages: number[][] = [];
+    for await (const page of M.query('id').eq('a').limit(2).pages()) {
+      pages.push(page.map((item) => item.sk));
+    }
+    expect(pages).toStrictEqual([[1, 2], [3, 4], [5]]);
+  });
+
   it('scans in parallel segments', async () => {
     const scans = sent(ScanCommand);
     const result = await M.scan().parallel(2).exec();

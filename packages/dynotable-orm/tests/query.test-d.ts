@@ -121,6 +121,26 @@ describe('query and scan types', () => {
     void (await M.scan().count().exec()).length;
   });
 
+  it('gives pages of the kind and the item of the chain, on a plain query or scan only', () => {
+    type PageOf<P> = P extends AsyncIterable<infer R> ? R : never;
+    const query = M.query('id').eq('x').pages();
+    expectTypeOf<PageOf<typeof query>>().toEqualTypeOf<QueryResponse<Item>>();
+    const scan = M.scan().pages();
+    expectTypeOf<PageOf<typeof scan>>().toEqualTypeOf<ScanResponse<Item>>();
+    const narrowed = M.query('id').eq('x').attributes(['id', 'note']).pages();
+    expectTypeOf<PageOf<typeof narrowed>>().toEqualTypeOf<
+      QueryResponse<Pick<Item, 'id' | 'note'>>
+    >();
+    const either = (chain: Query<typeof M> | Scan<typeof M>) => chain.pages();
+    expectTypeOf<PageOf<ReturnType<typeof either>>>().toEqualTypeOf<
+      QueryResponse<Item> | ScanResponse<Item>
+    >();
+    // @ts-expect-error a count has no items
+    M.query('id').eq('x').count().pages();
+    // @ts-expect-error a parallel scan has one position per segment
+    M.scan().parallel(2).pages();
+  });
+
   it('has sort on a query only and parallel on a scan only', () => {
     M.query('id').eq('x').sort('descending').limit(1);
     M.scan().parallel(2).limit(1);

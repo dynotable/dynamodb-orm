@@ -1,16 +1,16 @@
 import type {DynamoDBClient} from '@aws-sdk/client-dynamodb';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {z} from 'zod';
-import {Condition, ExpressionError, model} from '../src/index.js';
+import {Condition, ExpressionError, model, setClient} from '../src/index.js';
 
 type Page = {Items?: object[]; Count?: number; ScannedCount?: number; LastEvaluatedKey?: object};
 const stub = (reply: (input: any) => Page = () => ({Items: [], Count: 0, ScannedCount: 0})) => {
   const inputs: any[] = [];
-  const send = vi.fn(async (command: {input: unknown}) => {
+  const send = vi.fn(async (command: {input: unknown}, _options?: {abortSignal?: AbortSignal}) => {
     inputs.push(command.input);
     return reply(command.input);
   });
-  return {client: {send} as unknown as DynamoDBClient, inputs};
+  return {client: {send} as unknown as DynamoDBClient, inputs, send};
 };
 
 const schema = z.object({
@@ -382,5 +382,189 @@ describe('the result', () => {
     expect(inputs).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     expect((await done).timesQueried).toBe(2);
+  });
+});
+
+describe('pages()', () => {
+  /** Three pages: the filter keeps one item of the first page, and empties the second and the last page. */
+  const threePages = (input: {ExclusiveStartKey?: {sk: {N: string}}}): Page => {
+    const start = input.ExclusiveStartKey?.sk.N;
+    if (start === '4') return {Items: [], Count: 0, ScannedCount: 1};
+    if (start === '2')
+      return {
+        Items: [],
+        Count: 0,
+        ScannedCount: 2,
+        LastEvaluatedKey: {id: {S: 'x'}, sk: {N: '4'}}
+      };
+    return {
+      Items: [{id: {S: 'x'}, sk: {N: '1'}, at: {N: '2'}}],
+      Count: 1,
+      ScannedCount: 2,
+      LastEvaluatedKey: {id: {S: 'x'}, sk: {N: '2'}}
+    };
+  };
+
+  it('sends one request per page, when the loop asks for it, and gives the emptied pages too', async () => {
+    const {client, inputs} = stub(threePages);
+    const Dated = model('D', z.object({id: z.string(), sk: z.number(), at: z.date()}), {
+      hashKey: 'id',
+      rangeKey: 'sk',
+      dates: {at: 'seconds'},
+      client
+    });
+    const pages = Dated.query('id').eq('x').where('at').gt(new Date(1000)).limit(2).pages();
+    expect(inputs).toStrictEqual([]);
+
+    const seen: unknown[] = [];
+    const sentInBody: number[] = [];
+    for await (const page of pages) {
+      seen.push(page);
+      sentInBody.push(inputs.length);
+    }
+    expect(sentInBody).toStrictEqual([1, 2, 3]);
+    const request = {
+      TableName: 'D',
+      KeyConditionExpression: '#qha = :qhv',
+      FilterExpression: '#a1 > :v1',
+      ExpressionAttributeNames: {'#qha': 'id', '#a1': 'at'},
+      ExpressionAttributeValues: {':qhv': {S: 'x'}, ':v1': {N: '1'}},
+      Limit: 2
+    };
+    expect(inputs).toStrictEqual([
+      request,
+      {...request, ExclusiveStartKey: {id: {S: 'x'}, sk: {N: '2'}}},
+      {...request, ExclusiveStartKey: {id: {S: 'x'}, sk: {N: '4'}}}
+    ]);
+    expect(seen).toStrictEqual([
+      Object.assign([{id: 'x', sk: 1, at: new Date(2000)}], {
+        lastKey: {id: 'x', sk: 2},
+        count: 1,
+        queriedCount: 2,
+        timesQueried: 1
+      }),
+      Object.assign([], {
+        lastKey: {id: 'x', sk: 4},
+        count: 0,
+        queriedCount: 2,
+        timesQueried: 1
+      }),
+      Object.assign([], {lastKey: undefined, count: 0, queriedCount: 1, timesQueried: 1})
+    ]);
+  });
+
+  it('sends a scan as a ScanCommand and counts it as a scan', async () => {
+    const {client, send} = stub(() => ({
+      Items: [{id: {S: 'x'}, sk: {N: '1'}}],
+      Count: 1,
+      ScannedCount: 3
+    }));
+    const seen: unknown[] = [];
+    for await (const page of define(client).scan().pages()) seen.push(page);
+    expect(seen).toStrictEqual([
+      Object.assign([{id: 'x', sk: 1}], {
+        lastKey: undefined,
+        count: 1,
+        scannedCount: 3,
+        timesScanned: 1
+      })
+    ]);
+    expect(send.mock.calls[0]![0].constructor.name).toBe('ScanCommand');
+  });
+
+  it('starts each loop at the first page, with its own position, and stops at break', async () => {
+    const tables: string[] = [];
+    // A client can change its input in place, as an SDK middleware does: no later request may show it.
+    const {client, inputs} = stub((input) => {
+      tables.push(input.TableName);
+      input.TableName = 'changed';
+      return threePages(input);
+    });
+    const pages = define(client).query('id').eq('x').startAt({id: 'x', sk: 0}).pages();
+    const outer: unknown[] = [];
+    const inner: unknown[] = [];
+    for await (const page of pages) {
+      outer.push(page.lastKey);
+      if (outer.length === 2) break;
+      for await (const again of pages) inner.push(again.lastKey);
+    }
+    expect(outer).toStrictEqual([
+      {id: 'x', sk: 2},
+      {id: 'x', sk: 4}
+    ]);
+    expect(inner).toStrictEqual([{id: 'x', sk: 2}, {id: 'x', sk: 4}, undefined]);
+    expect(inputs.map((input) => input.ExclusiveStartKey)).toStrictEqual([
+      {id: {S: 'x'}, sk: {N: '0'}},
+      {id: {S: 'x'}, sk: {N: '0'}},
+      {id: {S: 'x'}, sk: {N: '2'}},
+      {id: {S: 'x'}, sk: {N: '4'}},
+      {id: {S: 'x'}, sk: {N: '2'}}
+    ]);
+    expect(tables).toStrictEqual(['Q', 'Q', 'Q', 'Q', 'Q']);
+  });
+
+  it('reads the chain and the client at the call: a later change has no effect', async () => {
+    const first = stub(() => ({
+      Items: [{id: {S: 'x'}, sk: {N: '1'}}],
+      Count: 1,
+      ScannedCount: 1
+    }));
+    const other = stub();
+    const Shared = model('G', schema, {hashKey: 'id', rangeKey: 'sk'});
+    try {
+      setClient(first.client);
+      const chain = Shared.scan();
+      const pages = chain.pages();
+      chain.count();
+      setClient(other.client);
+      const seen: unknown[] = [];
+      for await (const page of pages) seen.push(page);
+      expect(seen).toStrictEqual([
+        Object.assign([{id: 'x', sk: 1}], {
+          lastKey: undefined,
+          count: 1,
+          scannedCount: 1,
+          timesScanned: 1
+        })
+      ]);
+      expect(first.inputs).toStrictEqual([{TableName: 'G'}]);
+      expect(other.inputs).toStrictEqual([]);
+    } finally {
+      setClient();
+    }
+  });
+
+  it('refuses at the call what it cannot read page by page, and a bad query', () => {
+    const {client, inputs} = stub();
+    const M: any = define(client);
+    const refuses = (chain: {pages(): unknown}, message: string) =>
+      expect(() => chain.pages()).toThrow(new ExpressionError(message));
+    refuses(M.scan().all(), 'pages() already reads every page: remove all()');
+    refuses(M.scan().all(0, 2), 'pages() already reads every page: remove all()');
+    refuses(
+      M.scan().count().all(),
+      'pages() has no items to give after count(): use count().all().exec()'
+    );
+    refuses(M.scan().parallel(2), 'pages() reads one position at a time: remove parallel()');
+    refuses(M.query('n').eq(1), 'no index fits the query: it needs an equality on a hash key');
+    expect(inputs).toStrictEqual([]);
+  });
+
+  it("gives each request the call's client and abortSignal, and the loop the SDK's own error", async () => {
+    const error = Object.assign(new Error('slow down'), {name: 'ThrottlingException'});
+    const own = stub();
+    const call = stub((input) => {
+      if (input.ExclusiveStartKey) throw error;
+      return threePages(input);
+    });
+    const {signal: abortSignal} = new AbortController();
+    const pages = define(own.client).query('id').eq('x').pages({client: call.client, abortSignal});
+    await expect(async () => {
+      for await (const page of pages) expect(page.lastKey).toStrictEqual({id: 'x', sk: 2});
+    }).rejects.toBe(error);
+    expect(call.send).toHaveBeenCalledTimes(2);
+    // By identity: toStrictEqual takes any two signals as equal.
+    for (const [, options] of call.send.mock.calls) expect(options?.abortSignal).toBe(abortSignal);
+    expect(own.inputs).toStrictEqual([]);
   });
 });
