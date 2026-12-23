@@ -47,6 +47,14 @@ interface Settings {
   parallel?: number;
 }
 
+/** What one segment read: its pages, merged. */
+interface Segment {
+  items: StoredItem[];
+  counted: number;
+  scanned: number;
+  last?: StoredItem;
+}
+
 type Response<Kd extends Kind, Out> = Kd extends 'query'
   ? QueryResponse<Out>
   : Kd extends 'scan'
@@ -375,12 +383,16 @@ export class Retriever<
     const segments = parallel
       ? await Promise.all(Array.from({length: parallel}, (_, Segment) => pages({Segment})))
       : [await pages({})];
+    return this.response(p, segments, times, count) as never;
+  }
 
+  /** The result of these segments. Reads no `settings`: the chain can change after its requests are built. */
+  private response(p: Plan, segments: Segment[], times: number, count?: boolean) {
     const total = segments.reduce((n, x) => n + x.counted, 0);
     const scanned = segments.reduce((n, x) => n + x.scanned, 0);
     // DynamoDB's ScannedCount: dynamoose reads a `QueriedCount` that DynamoDB never returns, so its queriedCount is undefined.
     const countName = this.kind === 'query' ? 'queriedCount' : 'scannedCount';
-    if (count) return {count: total, [countName]: scanned} as never;
+    if (count) return {count: total, [countName]: scanned};
     // As dynamoose merges pages: one key, or one per unfinished segment of a parallel scan.
     const lastKeys = segments.flatMap((x) => (x.last ? [unmarshallItem(x.last)] : []));
     const items = segments.flatMap((x) => x.items).map((item) => fromStoredItem(p, item));
@@ -389,7 +401,7 @@ export class Retriever<
       count: total,
       [countName]: scanned,
       [this.kind === 'query' ? 'timesQueried' : 'timesScanned']: times
-    }) as never;
+    });
   }
 }
 

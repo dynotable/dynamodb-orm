@@ -304,6 +304,32 @@ describe('a query no index can serve', () => {
 });
 
 describe('the result', () => {
+  it('gives the converted items of a filtered query, with its counts and an own lastKey', async () => {
+    const {client} = stub(() => ({
+      Items: [
+        {id: {S: 'x'}, at: {N: '2'}},
+        {id: {S: 'x'}, at: {N: '3'}}
+      ],
+      Count: 2,
+      ScannedCount: 5
+    }));
+    const Dated = model('D', z.object({id: z.string(), at: z.date()}), {
+      hashKey: 'id',
+      dates: {at: 'seconds'},
+      client
+    });
+    const result = await Dated.query('id').eq('x').where('at').gt(new Date(1000)).exec();
+    expect(result).toStrictEqual(
+      Object.assign(
+        [
+          {id: 'x', at: new Date(2000)},
+          {id: 'x', at: new Date(3000)}
+        ],
+        {lastKey: undefined, count: 2, queriedCount: 5, timesQueried: 1}
+      )
+    );
+  });
+
   it('counts with ScannedCount, which dynamoose reads as an undefined QueriedCount', async () => {
     const {client} = stub(() => ({Count: 2, ScannedCount: 5}));
     expect(await define(client).query('id').eq('x').count().exec()).toStrictEqual({
