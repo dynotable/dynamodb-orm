@@ -946,13 +946,33 @@ const scopeOf = (node: Node) =>
 const hasOwnThis = (f: ArrowFunction) =>
   f.getDescendantsOfKind(SyntaxKind.ThisKeyword).some((t) => scopeOf(t) === scopeOf(f));
 
+/** Indents the text of a method, except the lines that start inside a string, where the indent is part of the value. */
 function indentLines(text: string, indent: string): string {
+  const inString = linesInStrings(text);
   return text
     .split('\n')
-    .map((line, i) =>
-      i === 0 || line.length === 0 ? `${i === 0 ? indent : ''}${line}` : `  ${line}`
-    )
+    .map((line, i) => {
+      if (i === 0) return `${indent}${line}`;
+      return line.length === 0 || inString.has(i) ? line : `  ${line}`;
+    })
     .join('\n');
+}
+
+/** The lines of a method's text that start inside a template or a string with a line continuation. */
+function linesInStrings(text: string): Set<number> {
+  const prefix = '({';
+  const file = ts.createSourceFile('method.ts', `${prefix}${text}})`, ts.ScriptTarget.Latest);
+  const lines = new Set<number>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isStringLiteral(node) || ts.isTemplateLiteralToken(node)) {
+      const first = file.getLineAndCharacterOfPosition(node.getStart(file)).line;
+      const last = file.getLineAndCharacterOfPosition(node.end).line;
+      for (let line = first + 1; line <= last; line++) lines.add(line);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return lines;
 }
 
 /** Removes an interface or type alias of this file that only the dropped type annotation used. */

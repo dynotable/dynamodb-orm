@@ -57,6 +57,16 @@ ShopOrderModel.methods.set('firstOf', async function ([first, ...others]: string
   return (await ShopOrderModel.get({id: first}))?.total ?? others.length + limit;
 });
 
+// The indent of a line inside a string is part of the value.
+ShopOrderModel.methods.set('receipt', function (id: string) {
+  const footer = 'Thank you \
+  and goodbye';
+  return `Order ${id}
+  of ${ShopOrderModel.name}
+end
+${footer}`;
+});
+
 ShopOrderModel.methods.set('describe', describeOrders);
 
 ShopOrderModel.methods.set('count', countOrders);

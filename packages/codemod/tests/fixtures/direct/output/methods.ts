@@ -52,6 +52,15 @@ export const ShopOrderModel = createOrderModel().extend({
   async firstOf([first, ...others]: string[], {limit}: {limit: number}) {
     return (await this.get({id: first}))?.total ?? others.length + limit;
   },
+  // The indent of a line inside a string is part of the value.
+  receipt(id: string) {
+    const footer = 'Thank you \
+  and goodbye';
+    return `Order ${id}
+  of ${this.name}
+end
+${footer}`;
+  },
   describe: describeOrders,
   count: countOrders
 });
