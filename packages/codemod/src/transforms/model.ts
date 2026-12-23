@@ -15,6 +15,7 @@ import {
   type Context,
   fromDynamoose,
   isConstDeclaration,
+  isExportedName,
   isModel,
   isPlainReference,
   isStableReference,
@@ -711,6 +712,7 @@ function readBefore(
     (r) =>
       r.getStart() > decl.getEnd() &&
       r.getStart() < end &&
+      !isExportedName(r) &&
       !calls.some((c) => c.containsRange(r.getPos(), r.getEnd())) &&
       !r.getFirstAncestor(
         (a) =>

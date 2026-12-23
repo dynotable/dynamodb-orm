@@ -8,7 +8,7 @@ import {
   type Type,
   ts
 } from 'ts-morph';
-import {type Context, isConstDeclaration} from './context.js';
+import {type Context, isConstDeclaration, isExportedName} from './context.js';
 import {
   dynamooseMembers,
   IMPORTED_TYPES,
@@ -810,7 +810,9 @@ export function planSchemas(ctx: Context): () => void {
       ctx,
       (site.created.getParentOrThrow() as Node & {getNameNode(): Node}).getNameNode()
     );
-    const other = uses.find((u) => !site.models.some((m) => m.call.getArguments()[1] === u));
+    const other = uses.find(
+      (u) => !isExportedName(u) && !site.models.some((m) => m.call.getArguments()[1] === u)
+    );
     if (other)
       site.problems.push(
         `${site.variable.name} is used other than as model()'s schema: ${other.getParentOrThrow().getText()}`

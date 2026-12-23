@@ -15,10 +15,12 @@ import {
   DYNAMOOSE_MODULE,
   fromDynamoose,
   isConstDeclaration,
+  isExportedName,
   isModel,
   isSourceModule,
   isStableReference,
   passesCallback,
+  referredSymbol,
   unwrap
 } from './context.js';
 
@@ -89,7 +91,7 @@ export function refsInFile(ctx: Context, name: Node): Identifier[] {
       (id) =>
         id !== name &&
         id.getText() === text &&
-        id.getSymbol() === symbol &&
+        referredSymbol(id) === symbol &&
         !id.getFirstAncestorByKind(SyntaxKind.ImportDeclaration)
     );
 }
@@ -506,8 +508,10 @@ function rewriteUse(ctx: Context, ref: Identifier, base: string[]): boolean {
       );
       return false;
     }
-    // `dynamoose.transaction` as a value (`expect(dynamoose.transaction)`, `vi.mocked(…)`): the spied one.
+    // `dynamoose.transaction` as a value (`expect(dynamoose.transaction)`, `vi.mocked(…)`): the spied one. An export
+    // takes only a name, so it gets the TODO below.
     if (member === 'transaction' && !call) {
+      if (isExportedName(target)) break;
       const orm = localName(ctx, 'orm', target);
       if (orm === undefined) {
         ctx.todo(ref, takenMessage('orm'));

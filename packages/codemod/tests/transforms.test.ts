@@ -166,6 +166,17 @@ describe('unknown shapes', () => {
       [44, 'unknown dynamoose use: dynamoose.logger'],
       // shadowed.ts: a local type takes the dynotable-orm name at one use of the import.
       [1, 'GetOptions: this file already has its own GetOptions: rename it, then run again'],
+      // short-forms.ts: a use in {x} or export {x} is a use: of a model read before its methods.set, of a schema,
+      // and of an import, which stays.
+      [
+        14,
+        'methods.set: EarlyModel is read at module load before this call, so the methods cannot move to its declaration'
+      ],
+      [17, 'model(): its schema does not convert'],
+      [16, "new Schema(): sharedSchema is used other than as model()'s schema: sharedSchema"],
+      [5, 'unknown dynamoose use: dynamoose.logger'],
+      [10, 'unknown dynamoose use: dynamoose.logger'],
+      [7, 'unknown dynamoose use: dynamoose.transaction'],
       // type-imports.ts: a type-only import gives no value to the rewritten code.
       [
         2,
@@ -270,13 +281,13 @@ describe('unknown shapes', () => {
     const second = await migrate({tsconfig: tsconfig('todo', 'output'), dryRun: true});
     expect(second.changed).toEqual([]);
     // Less the 2 of type-imports.ts: the rewrite that needed the value is done, and its marker stays.
-    expect(second.todos).toHaveLength(77);
+    expect(second.todos).toHaveLength(83);
   });
 
   it('make the CLI exit 1 and list them', async () => {
     const lines: string[] = [];
     expect(await main([tsconfig('todo', 'input'), '--dry-run'], (l) => lines.push(l))).toBe(1);
-    expect(lines).toContain('79 TODO(s) left in the code:');
+    expect(lines).toContain('85 TODO(s) left in the code:');
     expect(
       lines.filter((l) => l.includes('unknown.ts:8 unknown dynamoose use: dynamoose.logger'))
     ).toHaveLength(1);

@@ -17,6 +17,7 @@ import {
   isPlainReference,
   isStableReference,
   KEPT,
+  referredSymbol,
   strip,
   unwrap
 } from './context.js';
@@ -69,7 +70,7 @@ function itemOrigins(ctx: Context, node: Node): Origin[] | undefined {
   if (!bound) return undefined;
   const {origins, scope} = bound;
   for (const id of n.getSourceFile().getDescendantsOfKind(SyntaxKind.Identifier)) {
-    if (id === decl.getNameNode() || getValueSymbol(id) !== symbol.compilerSymbol) continue;
+    if (id === decl.getNameNode() || referredSymbol(id) !== symbol) continue;
     const write = findWrite(id);
     if (write === undefined) continue;
     if (write === false || functionOf(write) !== functionOf(decl)) return undefined;
@@ -266,15 +267,6 @@ function getModelDeclaration(ref: Node): Node | undefined {
   const name = Node.isPropertyAccessExpression(ref) ? ref.getNameNode() : ref;
   const symbol = Node.isIdentifier(name) ? name.getSymbol() : undefined;
   return (symbol?.isAlias() ? symbol.getAliasedSymbol() : symbol)?.getDeclarations()[0];
-}
-
-/** The symbol an identifier refers to as a value: a shorthand property (`{x}`) refers to the variable, not the key. */
-function getValueSymbol(id: Node): ts.Symbol | undefined {
-  const parent = id.getParent();
-  const checker = id.getProject().getTypeChecker();
-  return Node.isShorthandPropertyAssignment(parent) && parent.getNameNode() === id
-    ? checker.getShorthandAssignmentValueSymbol(parent)?.compilerSymbol
-    : id.getSymbol()?.compilerSymbol;
 }
 
 /**

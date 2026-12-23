@@ -80,9 +80,15 @@ export class Context {
     this.drops.set(decl, (this.drops.get(decl) ?? new Set()).add(binding));
   }
 
+  /** Replaces a node or a range. The name in `{x}` or `export {x}` keeps its key or its export name. */
   replace(at: Node | readonly [number, number], text: string | (() => string)): void {
     const [start, end] = Node.isNode(at) ? [at.getStart(), at.getEnd()] : at;
-    this.edits.push({start, end, text: typeof text === 'string' ? () => text : text});
+    const render = typeof text === 'string' ? () => text : text;
+    this.edits.push({
+      start,
+      end,
+      text: Node.isNode(at) ? () => keepName(at, render()) : render
+    });
   }
 
   /**
@@ -215,12 +221,48 @@ const isMarkable = (node: Node): boolean =>
   Node.isStatement(node) ||
   (Node.isMethodDeclaration(node) && Node.isObjectLiteralExpression(node.getParent()));
 
-/** A `name: value` property of the methods in `M.extend({...})`. */
+/** A property of the methods in `M.extend({...})`, other than a method. */
 function isExtendProperty(node: Node): boolean {
-  if (!Node.isPropertyAssignment(node)) return false;
+  if (!Node.isPropertyAssignment(node) && !Node.isShorthandPropertyAssignment(node)) return false;
   const call = node.getParent().getParent();
   const callee = Node.isCallExpression(call) ? call.getExpression() : undefined;
   return Node.isPropertyAccessExpression(callee) && callee.getName() === 'extend';
+}
+
+/**
+ * The symbol an identifier refers to. In `{x}` and `export {x}` that is the variable or the import, not the key or
+ * the export.
+ */
+export function referredSymbol(id: Node): MorphSymbol | undefined {
+  const parent = id.getParent();
+  if (Node.isShorthandPropertyAssignment(parent) && parent.getNameNode() === id)
+    return parent.getValueSymbol();
+  if (isExportedName(id))
+    return id.getParentIfKindOrThrow(SyntaxKind.ExportSpecifier).getLocalTargetSymbol();
+  return id.getSymbol();
+}
+
+/** The `x` of `export {x}` or `export {x as y}`. */
+export function isExportedName(id: Node): boolean {
+  const parent = id.getParent();
+  return (
+    Node.isExportSpecifier(parent) &&
+    parent.getNameNode() === id &&
+    !parent.getExportDeclaration().hasModuleSpecifier()
+  );
+}
+
+/** `text` in place of the name `node`, with the key or the export name the shorthand form gave. */
+function keepName(node: Node, text: string): string {
+  const parent = node.getParent();
+  const name = node.getText();
+  if (text === name) return text;
+  if (Node.isShorthandPropertyAssignment(parent) && parent.getNameNode() === node)
+    return `${name}: ${text}`;
+  return isExportedName(node) &&
+    !node.getParentIfKindOrThrow(SyntaxKind.ExportSpecifier).getAliasNode()
+    ? `${text} as ${name}`
+    : text;
 }
 
 const isDynamooseFile = (path: string): boolean => DYNAMOOSE_FILE.test(path);
