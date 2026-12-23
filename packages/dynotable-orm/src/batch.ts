@@ -3,7 +3,7 @@ import type {
   BatchGetItemCommandInput,
   WriteRequest
 } from '@aws-sdk/client-dynamodb';
-import {send} from './client.js';
+import {send, wait} from './client.js';
 import {ExpressionError} from './errors.js';
 import {unmarshallItem} from './marshall.js';
 import {fromStoredItem} from './pipeline.js';
@@ -55,6 +55,7 @@ async function sendChunks(
   {keyNames, batchRetries}: ModelContext,
   items: readonly StoredItem[],
   size: number,
+  {abortSignal}: CallOptions,
   send: (chunk: StoredItem[]) => Promise<StoredItem[]>
 ): Promise<Set<string>> {
   const chunks: StoredItem[][] = [];
@@ -65,9 +66,7 @@ async function sendChunks(
       for (let attempt = 0; ; attempt++) {
         pending = await send(pending);
         if (pending.length === 0 || attempt >= batchRetries) return pending;
-        await new Promise((resolve) =>
-          setTimeout(resolve, Math.random() * BASE_DELAY_MS * 2 ** attempt)
-        );
+        await wait(Math.random() * BASE_DELAY_MS * 2 ** attempt, abortSignal);
       }
     })
   );
@@ -93,7 +92,7 @@ export async function batchGet(
     request.ExpressionAttributeNames = Object.fromEntries(names.map((a, i) => [`#a${i}`, a]));
   }
   const found = new Map<string, StoredItem>();
-  const unprocessed = await sendChunks(context, keys, GET_LIMIT, async (Keys) => {
+  const unprocessed = await sendChunks(context, keys, GET_LIMIT, options, async (Keys) => {
     const {Responses, UnprocessedKeys} = await send(
       client,
       'batchGetItem',
@@ -123,7 +122,7 @@ async function batchWrite(
   const table = context.tableName();
   const client = context.client(options);
   const itemIds = ids(keyNames, items);
-  const unprocessed = await sendChunks(context, items, WRITE_LIMIT, async (chunk) => {
+  const unprocessed = await sendChunks(context, items, WRITE_LIMIT, options, async (chunk) => {
     const {UnprocessedItems} = await send(
       client,
       'batchWriteItem',

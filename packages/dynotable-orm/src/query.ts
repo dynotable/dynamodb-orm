@@ -1,5 +1,5 @@
 import type {DynamoDBClient, QueryCommandInput, ScanCommandInput} from '@aws-sdk/client-dynamodb';
-import {send as sendRequest} from './client.js';
+import {send as sendRequest, wait} from './client.js';
 import {Condition, type ConditionKey, type ElementAt, type ValueAt} from './condition.js';
 import {ExpressionError} from './errors.js';
 import {ExpressionContext, type KeyNode} from './expression/compile.js';
@@ -350,7 +350,7 @@ export class Retriever<
     return input;
   }
 
-  /** `client` and `abortSignal` apply to every request of this call. */
+  /** `client` and `abortSignal` apply to every request of this call. An abort also ends an `all()` delay. */
   async exec(options: CallOptions = {}): Promise<C extends true ? Counted<Kd> : Response<Kd, Out>> {
     const p = this.context.plan();
     const input = this.request(p);
@@ -372,7 +372,7 @@ export class Retriever<
         all && page.LastEvaluatedKey && (all.max === 0 || requested < all.max);
         requested++
       ) {
-        if (all.delay > 0) await new Promise((resolve) => setTimeout(resolve, all.delay));
+        if (all.delay > 0) await wait(all.delay, abortSignal);
         page = await send({...extra, ExclusiveStartKey: page.LastEvaluatedKey});
         items.push(...(page.Items ?? []));
         counted += page.Count ?? 0;

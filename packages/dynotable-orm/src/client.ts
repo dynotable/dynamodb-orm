@@ -96,3 +96,17 @@ export function send<M extends keyof Io>(
   if (typeof own === 'function') return own.call(client, input, options);
   return client.send(new COMMANDS[method](input) as never, options);
 }
+
+/** An abort only ends the wait: the caller sends its next request, which the SDK rejects with its own `AbortError`. */
+export function wait(ms: number, abortSignal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (abortSignal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      abortSignal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    abortSignal?.addEventListener('abort', done);
+  });
+}

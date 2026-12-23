@@ -209,6 +209,26 @@ describe('unprocessed items', () => {
   });
 });
 
+describe('an abort', () => {
+  it('ends the backoff of a batch at once', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const controller = new AbortController();
+    const sdkError = new Error('Request aborted');
+    const {client, send} = stub((input) => {
+      if (controller.signal.aborted) throw sdkError;
+      return {UnprocessedItems: input.RequestItems};
+    });
+    const done = define(client).batchPut([{id: 'a'}], {abortSignal: controller.signal});
+    const rejected = expect(done).rejects.toBe(sdkError);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(1);
+    // The clock never moves, so only the abort can end the wait.
+    controller.abort();
+    await rejected;
+  });
+});
+
 describe('batchRetries', () => {
   it('0 sends each chunk once and returns what is left, as dynamoose does', async () => {
     const {client, send} = stub((input) => ({

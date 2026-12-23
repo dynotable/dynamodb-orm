@@ -1,3 +1,4 @@
+import {getEventListeners} from 'node:events';
 import type {DynamoDBClient} from '@aws-sdk/client-dynamodb';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {z} from 'zod';
@@ -382,6 +383,51 @@ describe('the result', () => {
     expect(inputs).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     expect((await done).timesQueried).toBe(2);
+  });
+
+  // The clock never moves, so only the abort can end the wait.
+  it.each([
+    ['during', false],
+    ['before', true]
+  ])(
+    'ends the all() delay on an abort %s it, with no timer or listener left',
+    async (_, before) => {
+      vi.useFakeTimers();
+      const controller = new AbortController();
+      const {signal} = controller;
+      const sdkError = new Error('Request aborted');
+      const send = vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          if (before) controller.abort();
+          return {Items: [], LastEvaluatedKey: {id: {S: 'x'}, sk: {N: '1'}}};
+        })
+        .mockRejectedValue(sdkError);
+      const done = define({send} as unknown as DynamoDBClient)
+        .scan()
+        .all(1500)
+        .exec({abortSignal: signal});
+      const rejected = expect(done).rejects.toBe(sdkError);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(send).toHaveBeenCalledTimes(before ? 2 : 1);
+      controller.abort();
+      await rejected;
+      expect([vi.getTimerCount(), getEventListeners(signal, 'abort')]).toStrictEqual([0, []]);
+    }
+  );
+
+  it('leaves no abort listener after an all() delay that ends on time', async () => {
+    vi.useFakeTimers();
+    const {signal} = new AbortController();
+    const {client} = stub((input) =>
+      input.ExclusiveStartKey ? {} : {LastEvaluatedKey: {id: {S: 'x'}, sk: {N: '1'}}}
+    );
+    const done = define(client).scan().all(100).exec({abortSignal: signal});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getEventListeners(signal, 'abort')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(100);
+    await done;
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
   });
 });
 
