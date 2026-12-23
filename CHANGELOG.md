@@ -2,9 +2,7 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
-## Unreleased
-
-### dynotable-orm-codemod
+## dynotable-orm-codemod 0.1.6
 
 - The TODO comment of a method that is a function imported from dynamoose moves with it into `.extend({...})`. Before,
   the comment was lost, and only the run's list named it.
