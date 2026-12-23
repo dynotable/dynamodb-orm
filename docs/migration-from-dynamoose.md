@@ -248,7 +248,7 @@ The converted schemas read Zod through `z`: an `import * as z` or `import {z}` f
 
 - **Item instances.** An item is a plain object (with a non-enumerable `toJSON`, see [tests that change](#tests-that-change)): there is no `item.save()`, `item.delete()` (use
   `M.delete(key)`), `item.original()` or `item.populate()`.
-- **Callbacks.** Every method returns a Promise.
+- **Callbacks.** A call that sends requests returns a Promise, and `pages()` returns an async iterable.
 - **`populate` and serializers.**
 - **`dynamoose.type.*`.** Declare the field in the schema. `COMBINE` becomes the `combine` option.
 - **Attribute `get` and `set` modifiers, and `forceDefault`.** A Zod transform does the work of a `set`
@@ -541,11 +541,53 @@ await Promise.all(ids.map(Account.mustGet)); // methods are bound to the model
 - `consistent()` and `count()` turn their setting on. They do not toggle it.
 - `all(delay)` waits only before each next page.
 - When a global and a local index both fit the conditions, the global one is chosen.
-- `exec({client, abortSignal})` sets the client and the abort signal of every request of that call. Without
-  them, `query` and `scan` use the model's client or `setClient()`.
+- `exec({client, abortSignal})` and `pages({client, abortSignal})` set the client and the abort signal of every
+  request of that call. Without them, `query` and `scan` use the model's client or `setClient()`.
 - `startAt({})` and `startAt(undefined)` start at the beginning. A `parallel()` scan's `lastKey` can be an
   array, one key per unfinished segment (its type says so; a plain scan's `lastKey` is one key). `startAt()`
   does not take it, because one request takes one key.
+
+`pages()` reads a query or a scan page by page. Each page is one request, sent when the loop asks for it, and
+has the shape of a one-page `exec()` result. This job continues where an earlier run stopped:
+
+```ts
+import {model} from 'dynotable-orm';
+import {z} from 'zod';
+
+const Reading = model(
+  'Reading',
+  z.object({sensor: z.string(), at: z.number(), value: z.number()}),
+  {hashKey: 'sensor', rangeKey: 'at'}
+);
+const Job = model(
+  'Job',
+  z.object({
+    id: z.string(),
+    lastKey: z.record(z.string(), z.unknown()).optional(),
+    finished: z.boolean().optional()
+  }),
+  {hashKey: 'id'}
+);
+
+const job = await Job.get('export');
+if (!job?.finished) {
+  const readings = Reading.query('sensor').eq('s1').limit(100).startAt(job?.lastKey);
+  for await (const page of readings.pages()) {
+    for (const reading of page) console.log(reading.at, reading.value);
+    if (page.lastKey) await Job.update('export', {lastKey: page.lastKey});
+  }
+  await Job.update('export', {finished: true});
+}
+```
+
+- The last page has no `lastKey`, and `startAt(undefined)` starts at the beginning. So store the end separately,
+  as `finished` does here.
+- `limit()` is the maximum page size before the filter, not a total. A page can be empty, because of the filter
+  or at the end, and is still given.
+- `break` in the inner `for` loop leaves only that page. `break` in the `for await` loop stops the requests.
+- Each loop over one `pages()` result starts again at its first page.
+- `pages()` throws an `ExpressionError` after `all()`, `count()` or `parallel()`. The last two also do not
+  compile.
 
 ## Transactions
 
