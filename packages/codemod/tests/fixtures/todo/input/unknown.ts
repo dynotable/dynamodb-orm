@@ -144,3 +144,11 @@ export function assignOwn() {
   ({unprocessedItems: mine} = own);
   return mine;
 }
+
+// The methods.set statement goes, and the marker must not go with it.
+export const Moved = createOrderModel();
+/** Reads one. */
+Moved.methods.set('one', async (id: string) => (await OrderModel.batchGet([{id}])).populate());
+Moved.methods.set('logged', function (id: string, log = dynamoose.logger) {
+  return [id, log];
+});

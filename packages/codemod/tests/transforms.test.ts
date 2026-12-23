@@ -220,6 +220,8 @@ describe('unknown shapes', () => {
       [104, BATCH('batchGet')],
       // What a batch call left unprocessed: a member, then declared patterns.
       [110, UNPROCESSED('unprocessedKeys')],
+      // In the expression body of an arrow function that moves to extend().
+      [151, 'populate has no dynotable-orm equivalent'],
       [113, UNPROCESSED('unprocessedItems')],
       [117, UNPROCESSED('unprocessedItems')],
       // The annotation's type hides the batch result.
@@ -243,6 +245,8 @@ describe('unknown shapes', () => {
         86,
         'transaction(): dynotable-orm takes no callback and returns a Promise: await the call instead'
       ],
+      // In a parameter of a function that moves to extend().
+      [152, 'unknown dynamoose use: dynamoose.logger'],
       [2, 'no dynotable-orm type for ModelType (@acme/dynamoose/dist/General)'],
       // A scoped dynamoose that is not installed: without its types, a model is not recognised.
       [
@@ -256,13 +260,13 @@ describe('unknown shapes', () => {
     const second = await migrate({tsconfig: tsconfig('todo', 'output'), dryRun: true});
     expect(second.changed).toEqual([]);
     // Less the 2 of type-imports.ts: the rewrite that needed the value is done, and its marker stays.
-    expect(second.todos).toHaveLength(69);
+    expect(second.todos).toHaveLength(71);
   });
 
   it('make the CLI exit 1 and list them', async () => {
     const lines: string[] = [];
     expect(await main([tsconfig('todo', 'input'), '--dry-run'], (l) => lines.push(l))).toBe(1);
-    expect(lines).toContain('71 TODO(s) left in the code:');
+    expect(lines).toContain('73 TODO(s) left in the code:');
     expect(
       lines.filter((l) => l.includes('unknown.ts:8 unknown dynamoose use: dynamoose.logger'))
     ).toHaveLength(1);

@@ -787,8 +787,10 @@ function method(ctx: Context, decl: VariableDeclaration, call: CallExpression): 
     render: () => {
       const types = f.getTypeParameters().map((t) => ctx.text(t));
       const params = methodParameters(ctx, f);
-      const block = Node.isBlock(body) ? ctx.text(body) : `{\n  return ${ctx.text(body)};\n}`;
-      return `${docs}${f.isAsync() ? 'async ' : ''}${Node.isFunctionExpression(f) && f.isGenerator() ? '*' : ''}${key}${
+      const block = Node.isBlock(body)
+        ? ctx.text(body)
+        : `{\n${indentLines(`${ctx.markers(body)}return `, '  ')}${ctx.text(body)};\n}`;
+      return `${docs}${ctx.markers(f)}${f.isAsync() ? 'async ' : ''}${Node.isFunctionExpression(f) && f.isGenerator() ? '*' : ''}${key}${
         types.length > 0 ? `<${types.join(', ')}>` : ''
       }(${params.join(', ')})${returns ? `: ${ctx.text(returns)}` : ''} ${block}`;
     }

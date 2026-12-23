@@ -30,6 +30,8 @@ interface Edit {
   start: number;
   end: number;
   text: () => string;
+  /** The node a TODO marker is about. */
+  about?: Node;
 }
 
 // dynamoose, or a scoped dynamoose package (`@<scope>/dynamoose`).
@@ -142,18 +144,34 @@ export class Context {
     return out + this.full.slice(pos, end);
   }
 
+  /** The markers for `node` that sit above its statement, for a rewrite that moves `node` and removes the statement. */
+  markers(node: Node): string {
+    const outside = this.edits.filter(
+      (e) =>
+        !this.consumed.has(e) &&
+        e.start < node.getStart() &&
+        e.about !== undefined &&
+        node.containsRange(e.about.getPos(), e.about.getEnd())
+    );
+    for (const e of outside) this.consumed.add(e);
+    return outside.map((e) => e.text()).join('');
+  }
+
   render(): string {
     this.consumed.clear();
     return this.slice(0, this.full.length);
   }
 
-  /** Records a TODO and marks the enclosing statement with it once, so a second run adds nothing. */
+  /**
+   * Records a TODO and marks the enclosing statement with it once, so a second run adds nothing. A parameter or a
+   * type of an object literal's method marks the method.
+   */
   todo(node: Node, text: string): void {
     // A message can quote multi-line source; the line comment must stay one line.
     const message = text.replace(/\s+/g, ' ');
     const statement = Node.isStatement(node)
       ? node
-      : (node.getFirstAncestor(Node.isStatement) ?? node);
+      : (node.getFirstAncestor((a) => Node.isStatement(a) || isObjectMethod(a)) ?? node);
     this.todos.push({file: this.file.getFilePath(), line: node.getStartLineNumber(), message});
     const comment = `// ${TODO}${message}`;
     const start = statement.getStart();
@@ -166,7 +184,8 @@ export class Context {
       ...(ts.getTrailingCommentRanges(this.full, pos) ?? []),
       ...(ts.getLeadingCommentRanges(this.full, pos) ?? [])
     ].some((r) => this.full.slice(r.pos, r.end) === comment);
-    if (!present) this.replace([start, start], `${comment}\n${this.indentAt(start)}`);
+    const marker = `${comment}\n${this.indentAt(start)}`;
+    if (!present) this.edits.push({start, end: start, text: () => marker, about: node});
   }
 
   /** The whitespace before `pos` on its line. */
@@ -174,6 +193,9 @@ export class Context {
     return /^[ \t]*/.exec(this.full.slice(this.full.lastIndexOf('\n', pos - 1) + 1))![0];
   }
 }
+
+const isObjectMethod = (node: Node): boolean =>
+  Node.isMethodDeclaration(node) && Node.isObjectLiteralExpression(node.getParent());
 
 const isDynamooseFile = (path: string): boolean => DYNAMOOSE_FILE.test(path);
 
