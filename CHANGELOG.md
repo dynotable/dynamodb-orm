@@ -2,6 +2,16 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
+## dynotable-orm-codemod 0.1.5
+
+- A method that moves into `.extend({...})` keeps the value of its multi-line strings. Before, the codemod also
+  indented the lines inside a template literal or a string with a line continuation, with no TODO. If you ran an
+  older version, check the multi-line strings in the methods it moved.
+- A TODO comment moves with its method. Before, the comment was lost when it was about a one-line arrow function or
+  a parameter, and only the run's list named it.
+- A TODO about a parameter or a type of an object literal's method goes above that method.
+- A run adds no TODO comment when the same one is already above the method or the statement around it.
+
 ## 0.4.0
 
 ### dynotable-orm
