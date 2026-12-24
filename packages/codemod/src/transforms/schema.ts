@@ -48,6 +48,14 @@ interface Place {
   addressable: boolean;
 }
 
+/** A field of a Zod object, with the comments to write around it. */
+interface Field {
+  above: ts.CommentRange[];
+  pieces: Piece[];
+  /** At the end of its line. */
+  beside: ts.CommentRange[];
+}
+
 interface Timestamp {
   kind: 'createdAt' | 'updatedAt';
   name: string;
@@ -142,6 +150,11 @@ class SchemaReader {
   private hash: string | undefined;
   private range: string | undefined;
   readonly zod: Piece[] = [];
+  /** The positions of the comments that go above a field. */
+  readonly aboveFields: number[] = [];
+  /** The comments that belong to no field: those of the settings. */
+  private notes: ts.CommentRange[] = [];
+  private readonly placed = new Set<number>();
   /** The options hold the whole-item hook, a function the options variable must type. */
   hasSet = false;
 
@@ -149,6 +162,7 @@ class SchemaReader {
     private readonly lookup: Map<ts.Node, Member>,
     private readonly q: string,
     private readonly indent: string,
+    private readonly full: string,
     definition: Node | undefined,
     settings: Node | undefined
   ) {
@@ -185,11 +199,72 @@ class SchemaReader {
     const set = settings && prop(settings, 'set');
     if (set) this.entries.push(['set: ', set]);
     this.hasSet = !!set;
+    const created = definition.getParentIfKind(SyntaxKind.NewExpression);
+    this.notes = this.commentsIn(created ?? definition, [...this.zod, ...this.entries.flat()]);
   }
 
-  /** The options object, with `extra` properties appended. */
-  options(extra: Piece[][] = []): Piece[] {
-    return ['{', ...join([...this.entries, ...extra], ', '), '}'];
+  /** The options object of a statement, which `optionsNotes` go above. */
+  options(): Piece[] {
+    return ['{', ...join(this.entries, ', '), '}'];
+  }
+
+  optionsNotes(): Piece[] {
+    return this.notes.map((c) => `\n${this.indent}${this.comment(c, this.indent)}`);
+  }
+
+  /** The options object as an argument, with `extra` properties appended and the notes in it. */
+  inlineOptions(extra: Piece[][]): Piece[] {
+    const entries = join([...this.entries, ...extra], ', ');
+    if (this.notes.length === 0) return ['{', ...entries, '}'];
+    const indent = `${this.indent}  `;
+    const notes = this.notes.map((c) => `\n${indent}${this.comment(c, indent)}`);
+    return ['{', ...notes, `\n${indent}`, ...entries, `\n${this.indent}}`];
+  }
+
+  /** The comments right after `pos`, before the next token, that no other place took. */
+  private take(pos: number, isSameLine = false): ts.CommentRange[] {
+    const ranges = [
+      ...(ts.getTrailingCommentRanges(this.full, pos) ?? []),
+      ...(isSameLine ? [] : (ts.getLeadingCommentRanges(this.full, pos) ?? []))
+    ].filter((c) => !this.placed.has(c.pos));
+    for (const c of ranges) this.placed.add(c.pos);
+    return ranges;
+  }
+
+  /** The comments in `root` that no other place took, except those in a node of `pieces`, which is written whole. */
+  private commentsIn(root: Node, pieces: Piece[]): ts.CommentRange[] {
+    const file = root.getSourceFile().compilerNode;
+    const whole = new Set(pieces.map((p) => (typeof p === 'string' ? undefined : p.compilerNode)));
+    const start = root.getStart();
+    const out: ts.CommentRange[] = [];
+    const visit = (n: ts.Node): void => {
+      if (ts.isJSDoc(n)) return;
+      const children = whole.has(n) ? [] : n.getChildren(file);
+      if (children.length > 0) children.forEach(visit);
+      else if (n.pos >= start) out.push(...this.take(n.pos));
+    };
+    visit(root.compilerNode);
+    return out;
+  }
+
+  /** The comments that end the line of a property, before its comma or after it, at `next`. */
+  private commentsBeside(p: Node, next: number): ts.CommentRange[] {
+    const own = this.take(p.getEnd(), true);
+    const last = ts.getTrailingCommentRanges(this.full, next)?.at(-1);
+    const endsLine = last && /^[ \t]*[\n}]/.test(this.full.slice(last.end));
+    return endsLine ? [...own, ...this.take(next, true)] : own;
+  }
+
+  /** A comment's text, with its later lines moved to `indent`. */
+  private comment(c: ts.CommentRange, indent: string): string {
+    const from = /^[ \t]*/.exec(this.full.slice(this.full.lastIndexOf('\n', c.pos - 1) + 1))![0];
+    return this.full
+      .slice(c.pos, c.end)
+      .split('\n')
+      .map((line, i) =>
+        i > 0 && line.startsWith(from) ? `${indent}${line.slice(from.length)}` : line
+      )
+      .join('\n');
   }
 
   private key(name: string): string {
@@ -361,15 +436,22 @@ class SchemaReader {
     place: Place,
     timestamps: Timestamp[] = []
   ): Piece[] {
-    const fields: Piece[][] = [];
+    const fields: Field[] = [];
     const names = new Set<string>();
-    for (const p of definition.getProperties()) {
+    const properties = definition.getProperties();
+    const close = definition.getLastChildByKindOrThrow(SyntaxKind.CloseBraceToken).getFullStart();
+    for (const [i, p] of properties.entries()) {
       const name = literalName(p);
       if (name === undefined || !Node.isPropertyAssignment(p)) {
         this.problems.push(`'${[...place.path, p.getText()].join('.')}' is not a plain attribute`);
         continue;
       }
       names.add(name);
+      // Before the comma, and after it.
+      const above = [
+        ...(i > 0 ? this.take(properties[i - 1].getEnd()) : []),
+        ...this.take(p.getFullStart())
+      ];
       const field = this.attribute(p.getInitializerOrThrow(), {
         path: [...place.path, name],
         depth: place.depth + 1,
@@ -377,20 +459,49 @@ class SchemaReader {
         element: false,
         addressable: place.addressable
       });
-      if (field) fields.push([p.getNameNode(), ': ', ...field]);
+      if (!field) continue;
+      const pieces = [p.getNameNode(), ': ', ...field];
+      above.push(
+        ...this.commentsIn(p, [...pieces, ...this.indexes.flat(), ...this.combine.flat()])
+      );
+      this.aboveFields.push(...above.map((c) => c.pos));
+      fields.push({
+        above,
+        pieces,
+        beside: this.commentsBeside(p, properties[i + 1]?.getFullStart() ?? close)
+      });
     }
+    const after = fields.length > 0 ? this.take(close) : [];
+    const declared = fields.length;
     for (const t of timestamps) {
       if (names.has(t.name))
         this.problems.push(`the timestamp '${t.name}' is also declared in the schema`);
-      else fields.push([`${this.key(t.name)}: ${t.date ? 'z.date()' : 'z.number()'}.optional()`]);
+      else
+        fields.push({
+          above: [],
+          pieces: [`${this.key(t.name)}: ${t.date ? 'z.date()' : 'z.number()'}.optional()`],
+          beside: []
+        });
     }
     const factory = this.open(place.path) ? 'z.looseObject' : 'z.object';
     if (fields.length === 0) return [`${factory}({})`];
-    const inner = `\n${this.indent}${'  '.repeat(place.depth + 1)}`;
+    const indent = `${this.indent}${'  '.repeat(place.depth + 1)}`;
+    const line = (c: ts.CommentRange) => `\n${indent}${this.comment(c, indent)}`;
     return [
       `${factory}({`,
-      inner,
-      ...join(fields, `,${inner}`),
+      ...fields.flatMap(({above, pieces, beside}, i) => [
+        ...above.map(line),
+        `\n${indent}`,
+        ...pieces,
+        i < fields.length - 1 ? ',' : '',
+        // A line comment ends its line.
+        ...beside.map((c, j) =>
+          beside[j - 1]?.kind === SyntaxKind.SingleLineCommentTrivia
+            ? line(c)
+            : ` ${this.comment(c, indent)}`
+        ),
+        ...(i === declared - 1 ? after.map(line) : [])
+      ]),
       `\n${this.indent}${'  '.repeat(place.depth)}})`
     ];
   }
@@ -702,6 +813,7 @@ export function planSchemas(ctx: Context): () => void {
   const q = ctx.file.getImportDeclarations()[0]?.getModuleSpecifier().getText()[0] ?? "'";
   const indentOf = (n: Node) =>
     ctx.indentAt((n.getFirstAncestor(Node.isStatement) ?? n).getStart());
+  const full = ctx.file.getFullText();
   const zod = zodModule(ctx);
   const taken = `z is bound to something other than ${zod} in this file`;
   const zTaken = (at: Node) =>
@@ -717,7 +829,7 @@ export function planSchemas(ctx: Context): () => void {
   for (const created of ctx.file.getDescendantsOfKind(SyntaxKind.NewExpression)) {
     if (memberOf(created.getExpression())?.path !== 'Schema') continue;
     const [definition, settings, ...rest] = created.getArguments();
-    const reader = new SchemaReader(lookup, q, indentOf(created), definition, settings);
+    const reader = new SchemaReader(lookup, q, indentOf(created), full, definition, settings);
     const site: SchemaSite = {
       created,
       reader,
@@ -778,7 +890,7 @@ export function planSchemas(ctx: Context): () => void {
     }
     if (Node.isNewExpression(schema) && schemas.has(schema)) site.schema = schemas.get(schema);
     else if (Node.isObjectLiteralExpression(schema)) {
-      site.inline = new SchemaReader(lookup, q, indentOf(call), schema, undefined);
+      site.inline = new SchemaReader(lookup, q, indentOf(call), full, schema, undefined);
       site.problems.push(...site.inline.problems);
       if (zTaken(call)) site.problems.push(taken);
     } else {
@@ -831,8 +943,13 @@ export function planSchemas(ctx: Context): () => void {
     if (own.length > 0) site.todo = own.join('; ');
     else if (site.schema?.variable && site.schema.problems.length > 0)
       site.todo = 'its schema does not convert';
-    else ctx.convertedModels.add(site.call.compilerNode);
+    else {
+      ctx.convertedModels.add(site.call.compilerNode);
+      for (const pos of site.inline?.aboveFields ?? []) ctx.movedComments.add(pos);
+    }
   }
+  for (const {problems, reader} of schemas.values())
+    if (problems.length === 0) for (const pos of reader.aboveFields) ctx.movedComments.add(pos);
   return () => applySchemas(ctx, {schemas, models, lookup});
 }
 
@@ -869,7 +986,7 @@ function applySchemas(
       ? site.kept.length > 0
         ? ['{...', variable.options, ', ', ...join(site.kept, ', '), '}']
         : [variable.options]
-      : reader.options(site.kept);
+      : reader.inlineOptions(site.kept);
     const local = localName(ctx, 'model', site.call)!;
     ctx.imports.add(local === 'model' ? 'model' : `model as ${local}`);
     ctx.zod ||= !variable;
@@ -904,6 +1021,7 @@ function applySchemas(
     const indent = ctx.indentAt(statement.getStart());
     ctx.replace([statement.getEnd(), statement.getEnd()], () =>
       render(ctx, [
+        ...site.reader.optionsNotes(),
         `\n${indent}${exported ? 'export ' : ''}const ${options} = `,
         ...site.reader.options(),
         ` as const${typed};`

@@ -54,10 +54,10 @@ enum Grade {
 // TODO(dynotable-orm-codemod): model(): 'grade': only an enum of string or number literals, or Object.values() of a string enum, converts
 export const Graded = dynamoose.model('Graded', new dynamoose.Schema({id: String, grade: {type: String, enum: Object.values(Grade)}}));
 
-// A property's own comment goes with the literal the conversion replaces, so it does not count as the marker.
-// TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger
+// An attribute's own comment moves with it, so it counts as the marker.
 const notedSchema = z.object({
   id: z.string(),
+  // TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger
   log: z.string().default(() => String(dynamoose.logger))
 });
 const notedOptions = {hashKey: 'id'} as const;

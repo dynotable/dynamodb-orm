@@ -62,6 +62,8 @@ export class Context {
   readonly claimed = new Map<ts.Node, boolean>();
   /** The dynamoose `model(…)` calls this run converts: only their models prove the table of an item. */
   readonly convertedModels = new Set<ts.Node>();
+  /** The positions of the comments that go above a field of a converted schema. */
+  readonly movedComments = new Set<number>();
   /** The file must import `z` from the Zod module. */
   zod = false;
   private readonly edits: Edit[] = [];
@@ -179,7 +181,7 @@ export class Context {
    * Records a TODO and marks the enclosing statement with it once. A parameter or a type of an object literal's
    * method marks the method. A marker above a statement or method further out, or above a property of
    * `extend({...})`, counts too: a rewrite can move one there, and a second run must add nothing. So does one on a
-   * line above the parameter, which moves with it.
+   * line above the parameter or the schema attribute, which moves with it.
    */
   todo(node: Node, text: string): void {
     // A message can quote multi-line source; the line comment must stay one line.
@@ -197,9 +199,13 @@ export class Context {
     }
     const isMarked = around.some(
       (n) =>
-        ((isMarkable(n) || isExtendProperty(n)) && this.commentsAbove(n).includes(comment)) ||
+        this.commentsAbove(n).some(
+          (r) =>
+            this.full.slice(r.pos, r.end) === comment &&
+            (isMarkable(n) || isExtendProperty(n) || this.movedComments.has(r.pos))
+        ) ||
         // Not a comment on the line of the parameter before: it goes with a `this` parameter.
-        (Node.isParameterDeclaration(n) &&
+        ((Node.isParameterDeclaration(n) || isZodField(n)) &&
           n.getLeadingCommentRanges().some((r) => r.getText() === comment))
     );
     if (isMarked) return;
@@ -209,13 +215,13 @@ export class Context {
     this.edits.push({start, end: start, text: () => marker, about: nodes});
   }
 
-  private commentsAbove(node: Node): string[] {
+  private commentsAbove(node: Node): ts.CommentRange[] {
     // A marker on the line of the token before (a loop body without braces) is that token's trailing comment.
     const pos = node.getFullStart();
     return [
       ...(ts.getTrailingCommentRanges(this.full, pos) ?? []),
       ...(ts.getLeadingCommentRanges(this.full, pos) ?? [])
-    ].map((r) => this.full.slice(r.pos, r.end));
+    ];
   }
 
   /** The whitespace before `pos` on its line. */
@@ -235,6 +241,14 @@ function isExtendProperty(node: Node): boolean {
   const call = node.getParent().getParent();
   const callee = Node.isCallExpression(call) ? call.getExpression() : undefined;
   return Node.isPropertyAccessExpression(callee) && callee.getName() === 'extend';
+}
+
+/** A field of `z.object({...})` or `z.looseObject({...})`, where the comment of a schema attribute goes. */
+function isZodField(node: Node): boolean {
+  if (!Node.isPropertyAssignment(node)) return false;
+  const call = node.getParent().getParent();
+  const callee = Node.isCallExpression(call) ? call.getExpression() : undefined;
+  return Node.isPropertyAccessExpression(callee) && /^(looseO|o)bject$/.test(callee.getName());
 }
 
 /**

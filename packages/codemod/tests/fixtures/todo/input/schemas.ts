@@ -37,7 +37,7 @@ enum Grade {
 }
 export const Graded = dynamoose.model('Graded', new dynamoose.Schema({id: String, grade: {type: String, enum: Object.values(Grade)}}));
 
-// A property's own comment goes with the literal the conversion replaces, so it does not count as the marker.
+// An attribute's own comment moves with it, so it counts as the marker.
 const notedSchema = new dynamoose.Schema({
   id: {type: String, hashKey: true},
   // TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger

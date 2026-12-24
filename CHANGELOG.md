@@ -2,6 +2,15 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
+## Unreleased
+
+### dynotable-orm-codemod
+
+- The comments in a schema that converts stay. Before, they were lost, with no TODO. A comment above an attribute or at
+  the end of its line stays with its field, and one inside the attribute goes above the field. The comments of the
+  schema settings go with the options.
+- A TODO comment above an attribute moves with it, so a run does not add the same one above the schema.
+
 ## dynotable-orm-codemod 0.1.8
 
 - A file with CRLF line endings keeps them. Before, the codemod wrote it with LF, so git could show every line as
