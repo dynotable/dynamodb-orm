@@ -2,9 +2,7 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
-## Unreleased
-
-### dynotable-orm-codemod
+## dynotable-orm-codemod 0.1.8
 
 - A file with CRLF line endings keeps them. Before, the codemod wrote it with LF, so git could show every line as
   changed. It could also leave a blank first line, and spaces on the blank lines of a moved method. A file with both
