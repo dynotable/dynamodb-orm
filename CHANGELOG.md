@@ -2,9 +2,7 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
-## Unreleased
-
-### dynotable-orm-codemod
+## dynotable-orm-codemod 0.1.9
 
 - The comments in a schema that converts stay. Before, they were lost, with no TODO. A comment above an attribute or at
   the end of its line stays with its field, and one inside the attribute goes above the field. The comments of the
