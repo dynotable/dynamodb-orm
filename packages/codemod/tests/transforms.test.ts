@@ -1,5 +1,13 @@
 import {spawnSync} from 'node:child_process';
-import {cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import {join} from 'node:path';
 import {Project} from 'ts-morph';
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
@@ -523,6 +531,41 @@ describe('cli', () => {
     expect(readFileSync(join(work, 'zod-module/input/fresh.ts'), 'utf8')).toBe(
       expected('zod-module')['fresh.ts']
     );
+  });
+
+  // Built here, because git or an editor can change the line endings of a fixture.
+  it('keeps the line endings of a file, and the more frequent one of a mixed file', async () => {
+    const dir = join(work, 'crlf');
+    cpSync(join(fixtures, 'direct'), dir, {recursive: true});
+    const crlf = (text: string) => text.replaceAll('\n', '\r\n');
+    const edit = (file: string, to: (text: string) => string) => {
+      const path = join(dir, 'input', file);
+      writeFileSync(path, to(readFileSync(path, 'utf8')));
+    };
+    // methods.ts has multi-line strings and blank lines in methods that move; leading.ts loses its first import.
+    edit('methods.ts', crlf);
+    edit('leading.ts', crlf);
+    edit('items.ts', (text) => crlf(text).replace('\r\n', '\n'));
+    edit('proven.ts', (text) => text.replace('\n', '\r\n'));
+    // As many lines with one ending as with the other.
+    edit('conditions.ts', (text) => {
+      const lines = text.split('\n');
+      const half = (lines.length - 1) / 2;
+      return `${lines.slice(0, half).join('\r\n')}\r\n${lines.slice(half).join('\n')}`;
+    });
+    const plain = 'export const a = 1;\r\nexport const b = 2;\r\n';
+    writeFileSync(join(dir, 'input/plain.ts'), plain);
+
+    const options = {tsconfig: join(dir, 'tsconfig.input.json')};
+    const dry = byName((await migrate({...options, dryRun: true})).changed);
+    await migrate(options);
+
+    const want = expected('direct');
+    for (const file of ['methods.ts', 'leading.ts', 'items.ts']) want[file] = crlf(want[file]);
+    expect(dry).toEqual(want);
+    const written = Object.keys(want).map((f) => [f, readFileSync(join(dir, 'input', f), 'utf8')]);
+    expect(Object.fromEntries(written)).toEqual(want);
+    expect(readFileSync(join(dir, 'input/plain.ts'), 'utf8')).toBe(plain);
   });
 
   it('--dry-run writes nothing', async () => {

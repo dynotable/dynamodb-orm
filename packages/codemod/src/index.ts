@@ -1,4 +1,4 @@
-import {Project} from 'ts-morph';
+import {NewLineKind, Project, type SourceFile} from 'ts-morph';
 import {DEFAULT_SOURCES, DEFAULT_TARGET} from './config.js';
 import {type SdkImport, sdkImports} from './report.js';
 import {Context, type Todo} from './transforms/context.js';
@@ -42,8 +42,16 @@ export async function migrate(options: MigrateOptions): Promise<MigrateResult> {
   const target = options.target ?? DEFAULT_TARGET;
   const result: MigrateResult = {changed: [], todos: [], sdkImports: []};
   const contexts: Context[] = [];
-  for (const file of project.getSourceFiles()) {
-    if (file.isDeclarationFile() || file.isInNodeModules()) continue;
+  const files = project
+    .getSourceFiles()
+    .filter((f) => !f.isDeclarationFile() && !f.isInNodeModules());
+  // The transforms read and write LF. Every file is changed to LF before the first of them asks for a type.
+  const crlf = new Set(files.filter(hasMostlyCrlf));
+  for (const file of files) {
+    const text = file.getFullText();
+    if (text.includes('\r\n')) file.replaceWithText(text.replaceAll('\r\n', '\n'));
+  }
+  for (const file of files) {
     const ctx = new Context(file, {sources, target, zod: options.zod});
     const applySchemas = planSchemas(ctx);
     transformModels(ctx);
@@ -58,12 +66,30 @@ export async function migrate(options: MigrateOptions): Promise<MigrateResult> {
     const text = ctx.render();
     result.todos.push(...ctx.todos);
     result.sdkImports.push(...sdkImports(ctx.file, ctx.drops));
-    if (text !== ctx.file.getFullText()) result.changed.push({file: ctx.file.getFilePath(), text});
+    if (text !== ctx.file.getFullText())
+      result.changed.push({
+        file: ctx.file.getFilePath(),
+        text: crlf.has(ctx.file) ? text.replaceAll('\n', '\r\n') : text
+      });
   }
   if (!options.dryRun) {
-    for (const {file, text} of result.changed)
-      project.getSourceFileOrThrow(file).replaceWithText(text);
-    await project.save();
+    for (const {file: path, text} of result.changed) {
+      const file = project.getSourceFileOrThrow(path);
+      // ts-morph changes each line ending of a new text to this kind.
+      project.manipulationSettings.set({
+        newLineKind: crlf.has(file) ? NewLineKind.CarriageReturnLineFeed : NewLineKind.LineFeed
+      });
+      file.replaceWithText(text);
+      // Not project.save(): it would also write the files that only changed to LF in memory.
+      await file.save();
+    }
   }
   return result;
+}
+
+/** A file with both line endings gets the more frequent one, and LF when they are equal. */
+function hasMostlyCrlf(file: SourceFile): boolean {
+  const text = file.getFullText();
+  const crlf = text.split('\r\n').length - 1;
+  return crlf > text.split('\n').length - 1 - crlf;
 }
