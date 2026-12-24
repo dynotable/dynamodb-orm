@@ -160,8 +160,15 @@ Moved.methods.set('left', (r: Batch, {unprocessedKeys}: Batch) => [
   unprocessedKeys,
   r.unprocessedKeys
 ]);
-// The parameter's own comment does not move, so it does not count as the marker.
+// The parameter's own comment moves with it, so it counts as the marker.
 Moved.methods.set('noted', (
   // TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger
   to = dynamoose.logger
 ) => to);
+// The comment on the line of a `this` parameter goes with it, so it does not count.
+Moved.methods.set('typed', function (
+  this: typeof Moved, // TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger
+  to = dynamoose.logger
+) {
+  return to;
+});

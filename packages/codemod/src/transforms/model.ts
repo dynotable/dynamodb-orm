@@ -3,6 +3,7 @@ import {
   type CallExpression,
   type FunctionExpression,
   Node,
+  type ParameterDeclaration,
   type PropertyAccessExpression,
   type StringLiteral,
   SyntaxKind,
@@ -666,7 +667,7 @@ function extendMethods(ctx: Context, handled: Set<Node>): void {
       );
       continue;
     }
-    for (const m of methods) for (const ref of m!.refs) ctx.replace(ref, 'this');
+    for (const m of methods) m!.edit();
     const init = decl.getInitializerOrThrow();
     const cast = Node.isAsExpression(init) || Node.isSatisfiesExpression(init) ? init : undefined;
     const base = cast ? cast.getExpression() : init;
@@ -724,8 +725,8 @@ function readBefore(
 }
 
 interface Method {
-  /** References to the model inside the body, which become `this`. */
-  refs: Node[];
+  /** Adds the edits inside the function: only when every method of the model converts. */
+  edit: () => void;
   render: () => string;
 }
 
@@ -747,7 +748,7 @@ function method(ctx: Context, decl: VariableDeclaration, call: CallExpression): 
   }
   if (Node.isIdentifier(fn))
     return {
-      refs: [],
+      edit: () => {},
       render: () => {
         const value = ctx.text(fn);
         return comments + ctx.markers(fn) + (value === key ? key : `${key}: ${value}`);
@@ -792,16 +793,19 @@ function method(ctx: Context, decl: VariableDeclaration, call: CallExpression): 
     .map((c, i) => `${i === commentTexts.length - 1 ? withParamTags(c, f) : c}\n`)
     .join('');
   return {
-    refs: inBody,
+    edit: () => {
+      for (const ref of inBody) ctx.replace(ref, 'this');
+      editParameters(ctx, f);
+    },
     render: () => {
       const types = f.getTypeParameters().map((t) => ctx.text(t));
-      const params = methodParameters(ctx, f);
+      const params = parameterText(ctx, f);
       const block = Node.isBlock(body)
         ? ctx.text(body)
         : `{\n${indentLines(ctx, `${ctx.markers(body)}return `, '  ')}${ctx.text(body)};\n}`;
       return `${docs}${ctx.markers(f)}${f.isAsync() ? 'async ' : ''}${Node.isFunctionExpression(f) && f.isGenerator() ? '*' : ''}${key}${
         types.length > 0 ? `<${types.join(', ')}>` : ''
-      }(${params.join(', ')})${returns ? `: ${ctx.text(returns)}` : ''} ${block}`;
+      }(${params})${returns ? `: ${ctx.text(returns)}` : ''} ${block}`;
     }
   };
 }
@@ -852,27 +856,49 @@ function takesCallback(fn: Node): boolean {
 }
 
 /**
- * The function's parameters as method parameters. dynamoose's methods.set types the function as
+ * Makes the function's parameters method parameters. dynamoose's methods.set types the function as
  * `(...args: any[]) => any`, so a bare parameter was an optional `any`; a binding pattern cannot be optional.
  */
-function methodParameters(ctx: Context, f: ArrowFunction | FunctionExpression): string[] {
+function editParameters(ctx: Context, f: ArrowFunction | FunctionExpression): void {
   let requiredAfter = false;
-  return f
-    .getParameters()
-    .filter((p) => p.getName() !== 'this')
-    .reverse()
-    .map((p) => {
-      const text = ctx.text(p);
-      if (p.getTypeNode() || p.hasInitializer() || p.hasQuestionToken()) {
-        requiredAfter ||= !p.hasInitializer() && !p.hasQuestionToken() && !p.isRestParameter();
-        return text;
-      }
-      if (p.isRestParameter()) return `${text}: any[]`;
-      const optional = !requiredAfter && Node.isIdentifier(p.getNameNode());
-      requiredAfter ||= !optional;
-      return optional ? `${text}?: any` : `${text}: any`;
-    })
-    .reverse();
+  for (const p of [...f.getParameters()].reverse()) {
+    if (p.getName() === 'this') {
+      ctx.replace(thisRange(p), '');
+      continue;
+    }
+    if (p.getTypeNode() || p.hasInitializer() || p.hasQuestionToken()) {
+      requiredAfter ||= !p.hasInitializer() && !p.hasQuestionToken() && !p.isRestParameter();
+      continue;
+    }
+    const end = [p.getEnd(), p.getEnd()] as const;
+    if (p.isRestParameter()) {
+      ctx.replace(end, ': any[]');
+      continue;
+    }
+    const optional = !requiredAfter && Node.isIdentifier(p.getNameNode());
+    requiredAfter ||= !optional;
+    ctx.replace(end, optional ? '?: any' : ': any');
+  }
+}
+
+/** A `this` parameter with its comma and its comments: those before it, and those that end its line. */
+function thisRange(p: ParameterDeclaration): [number, number] {
+  const full = p.getSourceFile().getFullText();
+  const end = (p.getNextSiblingIfKind(SyntaxKind.CommaToken) ?? p).getEnd();
+  const comment = ts.getTrailingCommentRanges(full, end)?.at(-1)?.end;
+  // A comment with the next parameter after it on the line is that parameter's.
+  const last = comment !== undefined && /^[ \t]*[\n)]/.test(full.slice(comment)) ? comment : end;
+  return [p.getFullStart(), last + /^[ \t]*/.exec(full.slice(last))![0].length];
+}
+
+/** The source text between the parentheses, so the comments stay, with the edits of `editParameters`. */
+function parameterText(ctx: Context, f: ArrowFunction | FunctionExpression): string {
+  const open = f.getFirstChildByKind(SyntaxKind.OpenParenToken);
+  // `x => …` has no parentheses.
+  if (!open) return ctx.text(f.getParameters()[0]);
+  const close = f.getFirstChildByKindOrThrow(SyntaxKind.CloseParenToken);
+  const text = ctx.text([open.getEnd(), close.getStart()]);
+  return text.trim() === '' ? '' : text;
 }
 
 /**

@@ -67,6 +67,48 @@ end
 ${footer}`;
 });
 
+// The comments of the parameters stay with them.
+ShopOrderModel.methods.set('find', async function (
+  // the public id, never the slug
+  id: string,
+  /* reads the leader */ consistent: boolean
+) {
+  // from the table, not an index
+  return ShopOrderModel.get({id}, {consistent});
+});
+
+ShopOrderModel.methods.set('search', (
+  status, // one status
+  {limit},
+  ...ids /* all when empty */
+) => [status, limit, ids]);
+
+// The comments of a `this` parameter go with it, and those of the next parameter stay.
+ShopOrderModel.methods.set('since', async function (
+  // the model, typed by hand
+  this: typeof ShopOrderModel, /* a model */ // not an item
+  // in cents
+  total: number
+) {
+  return (await this.query('status').eq('open').exec()).filter((o) => o.total > total);
+});
+
+ShopOrderModel.methods.set('has', async function (this: typeof ShopOrderModel, /* public */ id: string) {
+  return (await this.get({id})) !== undefined;
+});
+
+ShopOrderModel.methods.set('table', function (
+  this: typeof ShopOrderModel
+) {
+  return this.name;
+});
+
+ShopOrderModel.methods.set('label', function (this: typeof ShopOrderModel /* the model */) {
+  return this.name;
+});
+
+ShopOrderModel.methods.set('byId', id => ShopOrderModel.get({id}));
+
 ShopOrderModel.methods.set('describe', describeOrders);
 
 ShopOrderModel.methods.set('count', countOrders);

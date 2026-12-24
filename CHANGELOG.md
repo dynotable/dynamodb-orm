@@ -9,6 +9,10 @@ All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded 
 - A file with CRLF line endings keeps them. Before, the codemod wrote it with LF, so git could show every line as
   changed. It could also leave a blank first line, and spaces on the blank lines of a moved method. A file with both
   endings gets the more frequent one.
+- The comments between the parameters of a method that moves into `.extend({...})` stay. Before, they were lost, with
+  no TODO. A parameter list on more than one line stays on more than one line. The comments of a `this` parameter go
+  with it.
+- A run adds no TODO comment when the same one is already on a line above the parameter it is about.
 
 ## dynotable-orm-codemod 0.1.7
 

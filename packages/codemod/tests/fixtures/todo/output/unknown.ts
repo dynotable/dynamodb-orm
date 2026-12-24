@@ -206,9 +206,18 @@ export const Moved = createOrderModel().extend({
     r.unprocessedKeys
   ];
   },
-  // The parameter's own comment does not move, so it does not count as the marker.
+  // The parameter's own comment moves with it, so it counts as the marker.
+  noted(
+    // TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger
+    to = dynamoose.logger
+  ) {
+    return to;
+  },
+  // The comment on the line of a `this` parameter goes with it, so it does not count.
   // TODO(dynotable-orm-codemod): unknown dynamoose use: dynamoose.logger
-  noted(to = dynamoose.logger) {
+  typed(
+    to = dynamoose.logger
+  ) {
     return to;
   }
 });

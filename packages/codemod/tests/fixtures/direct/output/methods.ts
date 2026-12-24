@@ -61,6 +61,41 @@ export const ShopOrderModel = createOrderModel().extend({
 end
 ${footer}`;
   },
+  // The comments of the parameters stay with them.
+  async find(
+    // the public id, never the slug
+    id: string,
+    /* reads the leader */ consistent: boolean
+  ) {
+    // from the table, not an index
+    return this.get({id}, {consistent});
+  },
+  search(
+    status: any, // one status
+    {limit}: any,
+    ...ids: any[] /* all when empty */
+  ) {
+    return [status, limit, ids];
+  },
+  // The comments of a `this` parameter go with it, and those of the next parameter stay.
+  async since(
+    // in cents
+    total: number
+  ) {
+    return (await this.query('status').eq('open').exec()).filter((o) => o.total > total);
+  },
+  async has(/* public */ id: string) {
+    return (await this.get({id})) !== undefined;
+  },
+  table() {
+    return this.name;
+  },
+  label() {
+    return this.name;
+  },
+  byId(id?: any) {
+    return this.get({id});
+  },
   describe: describeOrders,
   count: countOrders
 });

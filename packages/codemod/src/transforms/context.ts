@@ -123,9 +123,10 @@ export class Context {
     this.edits.push(edit);
   }
 
-  /** The node's text with the edits inside it applied. Each edit is rendered once. */
-  text(node: Node): string {
-    return this.slice(node.getStart(), node.getEnd());
+  /** The text of a node or a range with the edits inside it applied. Each edit is rendered once. */
+  text(at: Node | readonly [number, number]): string {
+    const [start, end] = Node.isNode(at) ? [at.getStart(), at.getEnd()] : at;
+    return this.slice(start, end);
   }
 
   private slice(start: number, end: number): string {
@@ -177,7 +178,8 @@ export class Context {
   /**
    * Records a TODO and marks the enclosing statement with it once. A parameter or a type of an object literal's
    * method marks the method. A marker above a statement or method further out, or above a property of
-   * `extend({...})`, counts too: a rewrite can move one there, and a second run must add nothing.
+   * `extend({...})`, counts too: a rewrite can move one there, and a second run must add nothing. So does one on a
+   * line above the parameter, which moves with it.
    */
   todo(node: Node, text: string): void {
     // A message can quote multi-line source; the line comment must stay one line.
@@ -194,7 +196,11 @@ export class Context {
       return;
     }
     const isMarked = around.some(
-      (n) => (isMarkable(n) || isExtendProperty(n)) && this.commentsAbove(n).includes(comment)
+      (n) =>
+        ((isMarkable(n) || isExtendProperty(n)) && this.commentsAbove(n).includes(comment)) ||
+        // Not a comment on the line of the parameter before: it goes with a `this` parameter.
+        (Node.isParameterDeclaration(n) &&
+          n.getLeadingCommentRanges().some((r) => r.getText() === comment))
     );
     if (isMarked) return;
     const nodes = [node];
