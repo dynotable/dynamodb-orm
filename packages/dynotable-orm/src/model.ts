@@ -439,38 +439,17 @@ export function model(
 
     async batchGet(keys: readonly unknown[], opts: BatchGetOptions = {}) {
       const p = plan();
-      // The caller can change its array while the call runs. Not a spread: it would split a string into characters.
-      const inputs = keys.slice();
-      return batchGet(
-        context,
-        inputs,
-        inputs.map((k) => keyOf(p, k)),
-        opts
-      );
+      return batchGet(context, keys, (key) => keyOf(p, key), opts);
     },
 
     async batchPut(items: readonly Record<string, unknown>[], opts: BatchOptions = {}) {
       const p = plan();
-      // The caller can change its array while the call runs. Not a spread: it would split a string into characters.
-      const inputs = items.slice();
-      // Async, so an item that throws while the array is built rejects instead: an earlier item's pending
-      // validation is still awaited by Promise.all, and its rejection is handled.
-      const stored = await Promise.all(
-        inputs.map(async (item) => toStoredItem(p, item, {isNew: true}))
-      );
-      return batchPut(context, inputs, stored, opts);
+      return batchPut(context, items, (item) => toStoredItem(p, item, {isNew: true}), opts);
     },
 
     async batchDelete(keys: readonly unknown[], opts: BatchOptions = {}) {
       const p = plan();
-      // The caller can change its array while the call runs. Not a spread: it would split a string into characters.
-      const inputs = keys.slice();
-      return batchDelete(
-        context,
-        inputs,
-        inputs.map((k) => keyOf(p, k)),
-        opts
-      );
+      return batchDelete(context, keys, (key) => keyOf(p, key), opts);
     },
 
     // dynamoose's entries: each method's own request, with `ReturnValues` dropped from the update.

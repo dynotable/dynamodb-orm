@@ -45,26 +45,39 @@ export const attributeId = (v: AttributeValue | undefined): string => {
 const idOf = (keyNames: readonly string[], item: StoredItem) =>
   JSON.stringify(keyNames.map((k) => attributeId(item[k])));
 
+/**
+ * One input of a batch, as the caller passed it, with the key or the item it is stored as. Made before the first
+ * request: the caller can change its array while the call runs.
+ */
+interface Entry<T> {
+  input: T;
+  stored: StoredItem;
+}
+
 // DynamoDB rejects a whole batch that names one key twice, so the call fails before anything is sent.
-function ids(keyNames: readonly string[], items: readonly StoredItem[]): string[] {
-  const out = items.map((item) => idOf(keyNames, item));
+function withIds<T>(
+  keyNames: readonly string[],
+  entries: readonly Entry<T>[]
+): (Entry<T> & {id: string})[] {
   const seen = new Set<string>();
-  for (const id of out) {
+  return entries.map((entry) => {
+    const id = idOf(keyNames, entry.stored);
     if (seen.has(id)) throw new ExpressionError(`the batch holds the key ${id} twice`);
     seen.add(id);
-  }
-  return out;
+    return {...entry, id};
+  });
 }
 
 // Each chunk is sent again, after a full-jitter exponential backoff, until DynamoDB has processed all of
 // it or the retries run out. Chunks run in parallel; resolves to the ids still unprocessed.
 async function sendChunks(
   {keyNames, batchRetries}: ModelContext,
-  items: readonly StoredItem[],
+  entries: readonly Entry<unknown>[],
   size: number,
   {abortSignal}: CallOptions,
   send: (chunk: StoredItem[]) => Promise<StoredItem[]>
 ): Promise<Set<string>> {
+  const items = entries.map((e) => e.stored);
   const chunks: StoredItem[][] = [];
   for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
   const left = await Promise.all(
@@ -80,34 +93,40 @@ async function sendChunks(
   return new Set(left.flat().map((item) => idOf(keyNames, item)));
 }
 
-// The error holds the caller's own keys and items: a stored key passed again would go through the key transforms twice.
-function unprocessedError(
+// Throws unless the caller asked for what is left. The error holds the caller's own keys and items: a stored key
+// passed again would go through the key transforms twice.
+function throwIfLeft<T>(
+  call: 'batchGet' | 'batchPut' | 'batchDelete',
   table: string,
   {batchRetries}: ModelContext,
-  call: 'batchGet' | 'batchPut' | 'batchDelete',
-  inputs: readonly unknown[],
-  unprocessed: unknown[],
+  {returnUnprocessed}: BatchOptions,
+  left: readonly Entry<T>[],
+  total: number,
   items?: Item[]
-): UnprocessedError {
+): void {
+  if (left.length === 0 || returnUnprocessed) return;
   const noun = call === 'batchPut' ? 'items' : 'keys';
-  return new UnprocessedError(
-    `${call} on ${table}: DynamoDB left ${unprocessed.length} of ${inputs.length} ${noun} unprocessed after ${batchRetries} retries`,
-    unprocessed,
+  throw new UnprocessedError(
+    `${call} on ${table}: DynamoDB left ${left.length} of ${total} ${noun} unprocessed after ${batchRetries} retries`,
+    left.map((e) => e.input),
     items
   );
 }
 
 export async function batchGet(
   context: ModelContext,
-  inputs: readonly unknown[],
-  keys: StoredItem[],
+  keys: readonly unknown[],
+  toKey: (key: unknown) => StoredItem,
   options: BatchGetOptions
 ): Promise<BatchGetResponse<Item>> {
   const {keyNames} = context;
   const plan = context.plan();
+  const entries = withIds(
+    keyNames,
+    keys.map((input) => ({input, stored: toKey(input)}))
+  );
   const table = context.tableName();
   const client = context.client(options);
-  const keyIds = ids(keyNames, keys);
   const request: Omit<NonNullable<BatchGetItemCommandInput['RequestItems']>[string], 'Keys'> = {};
   if (options.consistent !== undefined) request.ConsistentRead = options.consistent;
   if (options.attributes) {
@@ -117,7 +136,7 @@ export async function batchGet(
     request.ExpressionAttributeNames = Object.fromEntries(names.map((a, i) => [`#a${i}`, a]));
   }
   const found = new Map<string, StoredItem>();
-  const unprocessed = await sendChunks(context, keys, GET_LIMIT, options, async (Keys) => {
+  const unprocessed = await sendChunks(context, entries, GET_LIMIT, options, async (Keys) => {
     const {Responses, UnprocessedKeys} = await send(
       client,
       'batchGetItem',
@@ -127,33 +146,27 @@ export async function batchGet(
     for (const item of Responses?.[table] ?? []) found.set(idOf(keyNames, item), item);
     return UnprocessedKeys?.[table]?.Keys ?? [];
   });
-  const items: Item[] = [];
-  const unprocessedKeys: Item[] = [];
-  const unprocessedInputs: unknown[] = [];
-  keys.forEach((key, i) => {
-    const item = found.get(keyIds[i]!);
-    if (item) items.push(fromStoredItem(plan, item));
-    else if (unprocessed.has(keyIds[i]!)) {
-      unprocessedKeys.push(unmarshallItem(key));
-      unprocessedInputs.push(inputs[i]);
-    }
+  const items = entries.flatMap(({id}) => {
+    const item = found.get(id);
+    return item ? [fromStoredItem(plan, item)] : [];
   });
-  if (unprocessedInputs.length > 0 && !options.returnUnprocessed)
-    throw unprocessedError(table, context, 'batchGet', inputs, unprocessedInputs, items);
-  return Object.assign(items, {unprocessedKeys});
+  const left = entries.filter(({id}) => !found.has(id) && unprocessed.has(id));
+  throwIfLeft('batchGet', table, context, options, left, entries.length, items);
+  return Object.assign(items, {unprocessedKeys: left.map((e) => unmarshallItem(e.stored))});
 }
 
-async function batchWrite(
-  table: string,
+/** Resolves to the entries left unprocessed, in the order of the input. */
+async function batchWrite<T>(
+  call: 'batchPut' | 'batchDelete',
   context: ModelContext,
-  items: StoredItem[],
-  toRequest: (item: StoredItem) => WriteRequest,
-  options: CallOptions
-): Promise<boolean[]> {
-  const {keyNames} = context;
+  given: readonly Entry<T>[],
+  toRequest: (stored: StoredItem) => WriteRequest,
+  options: BatchOptions
+): Promise<Entry<T>[]> {
+  const table = context.tableName();
   const client = context.client(options);
-  const itemIds = ids(keyNames, items);
-  const unprocessed = await sendChunks(context, items, WRITE_LIMIT, options, async (chunk) => {
+  const entries = withIds(context.keyNames, given);
+  const unprocessed = await sendChunks(context, entries, WRITE_LIMIT, options, async (chunk) => {
     const {UnprocessedItems} = await send(
       client,
       'batchWriteItem',
@@ -164,35 +177,47 @@ async function batchWrite(
       (r) => (r.PutRequest?.Item ?? r.DeleteRequest?.Key)!
     );
   });
-  return itemIds.map((id) => unprocessed.has(id));
+  const left = entries.filter(({id}) => unprocessed.has(id));
+  throwIfLeft(call, table, context, options, left, entries.length);
+  return left;
 }
 
 /** `unprocessedItems` holds the caller's items that are still unwritten, so they can be passed again. */
 export async function batchPut<T>(
   context: ModelContext,
-  inputs: readonly T[],
-  stored: StoredItem[],
+  items: readonly T[],
+  toItem: (item: T) => StoredItem | Promise<StoredItem>,
   options: BatchOptions
 ): Promise<{unprocessedItems: T[]}> {
-  const table = context.tableName();
-  const left = await batchWrite(table, context, stored, (Item) => ({PutRequest: {Item}}), options);
-  const unprocessedItems = inputs.filter((_, i) => left[i]);
-  if (unprocessedItems.length > 0 && !options.returnUnprocessed)
-    throw unprocessedError(table, context, 'batchPut', inputs, unprocessedItems);
-  return {unprocessedItems};
+  // Async, so an item that throws while the array is built rejects instead: an earlier item's pending
+  // validation is still awaited by Promise.all, and its rejection is handled.
+  const entries = await Promise.all(
+    items.map(async (input) => ({input, stored: await toItem(input)}))
+  );
+  const left = await batchWrite(
+    'batchPut',
+    context,
+    entries,
+    (Item) => ({PutRequest: {Item}}),
+    options
+  );
+  return {unprocessedItems: left.map((e) => e.input)};
 }
 
 /** `unprocessedItems` holds the stored keys, as `batchGet`'s `unprocessedKeys` and dynamoose's results do. */
 export async function batchDelete(
   context: ModelContext,
-  inputs: readonly unknown[],
-  keys: StoredItem[],
+  keys: readonly unknown[],
+  toKey: (key: unknown) => StoredItem,
   options: BatchOptions
 ): Promise<{unprocessedItems: Item[]}> {
-  const table = context.tableName();
-  const left = await batchWrite(table, context, keys, (Key) => ({DeleteRequest: {Key}}), options);
-  const unprocessedInputs = inputs.filter((_, i) => left[i]);
-  if (unprocessedInputs.length > 0 && !options.returnUnprocessed)
-    throw unprocessedError(table, context, 'batchDelete', inputs, unprocessedInputs);
-  return {unprocessedItems: keys.filter((_, i) => left[i]).map(unmarshallItem)};
+  const entries = keys.map((input) => ({input, stored: toKey(input)}));
+  const left = await batchWrite(
+    'batchDelete',
+    context,
+    entries,
+    (Key) => ({DeleteRequest: {Key}}),
+    options
+  );
+  return {unprocessedItems: left.map((e) => unmarshallItem(e.stored))};
 }
