@@ -2,6 +2,20 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
+## Unreleased
+
+`dynotable-orm`:
+
+- A Date for a timestamp whose field is a number is stored in milliseconds in `startAt()` and in a `rawKey` key too.
+  Before, it was stored by `defaultDateStorage`, so with `'seconds'` or `'iso'` the key was wrong.
+- A path below such a timestamp (`createdAt.x`) is not an attribute of the model, as below a Date timestamp. A condition
+  on it throws an `ExpressionError`. A `$SET` of it is dropped, and an update with nothing left throws (D8). Before,
+  the path was sent.
+- `exec()` sends a start key in DynamoDB's own form and the values of a raw filter as they were at the call. Before, a
+  client that read the request late could send a later change to those objects.
+- The message of an `UnprocessedError` names the table the requests used. Before, a `setDefaults()` during the call
+  could change the name.
+
 ## dynotable-orm-codemod 0.1.9
 
 - The comments in a schema that converts stay. Before, they were lost, with no TODO. A comment above an attribute or at

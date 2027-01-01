@@ -145,7 +145,7 @@ const declares = (node: Node): boolean => node.type === 'object' && node.anyInpu
 const missing = (v: unknown, orNull: boolean) => v === undefined || (orNull && v === null);
 
 // A dates entry makes its path a Date, so a Date union the schema cannot tell apart is still converted. Below a
-// transformed object, it marks the output too, which the stored value has.
+// transformed object, it marks the output too, which the stored value has. A timestamp is marked the same way.
 function markDate(
   node: Node & {type: 'object'},
   path: readonly string[],
