@@ -47,7 +47,7 @@ interface Settings {
   parallel?: number;
 }
 
-/** What one segment read: its pages, merged. */
+/** What one page holds, or the pages of one segment, merged. */
 interface Segment {
   items: StoredItem[];
   counted: number;
@@ -94,6 +94,31 @@ const isKeyNode = (n: ConditionNode): n is KeyNode =>
 const isStored = (key: Record<string, unknown>) =>
   Object.values(key).every((v) => typeof v === 'object' && v !== null && isPlainObject(v));
 const isEmptyKey = (key: Record<string, unknown>) => Object.keys(key).length === 0;
+
+/** The pages from the start of `input`, each requested when it is asked for: `delay` ms apart, at most `max` (0: no limit). */
+async function* readPages(
+  client: DynamoDBClient,
+  kind: 'query' | 'scan',
+  input: QueryCommandInput & ScanCommandInput,
+  {delay, max}: {delay: number; max: number},
+  abortSignal?: AbortSignal
+): AsyncGenerator<Segment, void, undefined> {
+  // A copy: a client can change its input in place, and each later request starts from `input`.
+  let next = {...input};
+  for (let requested = 1; ; requested++) {
+    const page = await sendRequest(client, kind, next, abortSignal);
+    const last = page.LastEvaluatedKey;
+    next = {...input, ExclusiveStartKey: last};
+    yield {
+      items: page.Items ?? [],
+      counted: page.Count ?? 0,
+      scanned: page.ScannedCount ?? 0,
+      last
+    };
+    if (!last || !(max === 0 || requested < max)) return;
+    if (delay > 0) await wait(delay, abortSignal);
+  }
+}
 
 /**
  * A query or a scan, built with the dynamoose chain. Calls change the instance and return it.
@@ -361,31 +386,24 @@ export class Retriever<
     const {abortSignal} = options;
     const {all, count, parallel} = this.settings;
     let times = 0;
-    const send = (extra: Partial<ScanCommandInput>) => {
-      times++;
-      return sendRequest(client, this.kind, {...input, ...extra}, abortSignal);
-    };
-    const pages = async (extra: Partial<ScanCommandInput>) => {
-      let page = await send(extra);
-      const items = [...(page.Items ?? [])];
-      let counted = page.Count ?? 0;
-      let scanned = page.ScannedCount ?? 0;
-      for (
-        let requested = 1;
-        all && page.LastEvaluatedKey && (all.max === 0 || requested < all.max);
-        requested++
-      ) {
-        if (all.delay > 0) await wait(all.delay, abortSignal);
-        page = await send({...extra, ExclusiveStartKey: page.LastEvaluatedKey});
-        items.push(...(page.Items ?? []));
-        counted += page.Count ?? 0;
-        scanned += page.ScannedCount ?? 0;
+    const read = async (extra: Partial<ScanCommandInput>) => {
+      const merged: Segment = {items: [], counted: 0, scanned: 0};
+      const from = {...input, ...extra};
+      // Without `all()`, one page.
+      const limits = all ?? {delay: 0, max: 1};
+      for await (const page of readPages(client, this.kind, from, limits, abortSignal)) {
+        times++;
+        // Not a spread: a very large page would overflow the stack.
+        for (const item of page.items) merged.items.push(item);
+        merged.counted += page.counted;
+        merged.scanned += page.scanned;
+        merged.last = page.last;
       }
-      return {items, counted, scanned, last: page.LastEvaluatedKey};
+      return merged;
     };
     const segments = parallel
-      ? await Promise.all(Array.from({length: parallel}, (_, Segment) => pages({Segment})))
-      : [await pages({})];
+      ? await Promise.all(Array.from({length: parallel}, (_, Segment) => read({Segment})))
+      : [await read({})];
     return this.response(p, segments, times, count) as never;
   }
 
@@ -416,15 +434,8 @@ export class Retriever<
     const response = (segment: Segment) => this.response(p, [segment], 1);
     return {
       async *[Symbol.asyncIterator]() {
-        // A copy: a client can change its input in place, and later pages and loops start from `input`.
-        let next = {...input};
-        do {
-          const page = await sendRequest(client, kind, next, abortSignal);
-          const {Items: items = [], Count: counted = 0, ScannedCount: scanned = 0} = page;
-          const last = page.LastEvaluatedKey;
-          next = {...input, ExclusiveStartKey: last};
-          yield response({items, counted, scanned, last}) as never;
-        } while (next.ExclusiveStartKey);
+        for await (const page of readPages(client, kind, input, {delay: 0, max: 0}, abortSignal))
+          yield response(page) as never;
       }
     };
   }
