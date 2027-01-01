@@ -119,7 +119,7 @@ interface Entry {
   error?: string;
 }
 
-// Attribute paths each model must show in at least one sample: Dates, Sets, combine targets, index keys.
+// Attribute paths each model must show in at least one sample: Dates, timestamps, Sets, combine targets, index keys.
 function coveragePaths(testCase: Case): string[] {
   const plan = compilePlan(resolveMetadata(testCase.lib.schema, testCase.lib.options));
   const paths = new Set<string>([...plan.datePaths.keys(), ...plan.combine.map((c) => c.target)]);

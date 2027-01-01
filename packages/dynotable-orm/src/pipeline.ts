@@ -33,7 +33,8 @@ type Node =
   | {type: 'value'; open?: Node; barrier?: true}
   /** A Set holds no path below it. */
   | {type: 'set'}
-  | {type: 'date'; storage: DateStorage}
+  /** `asNumber`: a number timestamp. A Date is stored by `storage`, and the stored number is read as it is. */
+  | {type: 'date'; storage: DateStorage; asNumber?: true}
   | {type: 'list'; element: Node; transformed?: true; output?: Node; barrier?: true}
   | {type: 'tuple'; items: Node[]; rest?: Node; transformed?: true; output?: Node; barrier?: true}
   | {
@@ -148,16 +149,16 @@ const missing = (v: unknown, orNull: boolean) => v === undefined || (orNull && v
 function markDate(
   node: Node & {type: 'object'},
   path: readonly string[],
-  storage: DateStorage
+  date: Node & {type: 'date'}
 ): void {
   const [seg, ...below] = path as [string, ...string[]];
-  if (below.length === 0) node.fields.set(seg, {type: 'date', storage});
+  if (below.length === 0) node.fields.set(seg, date);
   else {
     let child = node.fields.get(seg);
     if (child?.type !== 'object') node.fields.set(seg, (child = openObject()));
-    markDate(child as Node & {type: 'object'}, below, storage);
+    markDate(child as Node & {type: 'object'}, below, date);
   }
-  if (node.output?.type === 'object') markDate(node.output, path, storage);
+  if (node.output?.type === 'object') markDate(node.output, path, date);
 }
 
 function collectDates(node: Node, prefix: string, out: Map<string, DateStorage>): void {
@@ -368,6 +369,7 @@ function compileRead(node: Node): Read | undefined {
   if (isTransformed(node)) return compileRead(node.output);
   switch (node.type) {
     case 'date': {
+      if (node.asNumber) return undefined;
       const {storage} = node;
       return (av) => readDate(unmarshallValue(av), storage);
     }
@@ -565,12 +567,13 @@ export function buildConverters(meta: ModelMetadata): Converters {
   const root = described?.type === 'object' ? described : (openObject() as Node & {type: 'object'});
   const timestampNames = new Set<string>();
   const declaredTop = [...root.fields.keys()];
-  for (const [path, storage] of meta.dates) markDate(root, path.split('.'), storage);
+  for (const [path, storage] of meta.dates)
+    markDate(root, path.split('.'), {type: 'date', storage});
   for (const ts of [meta.timestamps.createdAt, meta.timestamps.updatedAt]) {
     if (!ts) continue;
     timestampNames.add(ts.name);
-    if (ts.kind === 'date') markDate(root, [ts.name], ts.storage);
-    else if (!root.fields.has(ts.name)) root.fields.set(ts.name, VALUE);
+    const date = {type: 'date', storage: ts.storage} as const;
+    markDate(root, [ts.name], ts.kind === 'number' ? {...date, asNumber: true} : date);
   }
   const datePaths = new Map<string, DateStorage>();
   collectDates(root, '', datePaths);

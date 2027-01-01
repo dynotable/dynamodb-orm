@@ -2,7 +2,7 @@ import type {AttributeValue} from '@aws-sdk/client-dynamodb';
 import {ExpressionError} from './errors.js';
 import type {Comparator, ConditionNode} from './expression/condition-ast.js';
 import {parsePath, type Path} from './expression/paths.js';
-import {isPlainObject, marshallValue, storeDate} from './marshall.js';
+import {isPlainObject, marshallValue} from './marshall.js';
 import {deepCopy} from './pipeline.js';
 import {type Plan, perPlan} from './plan.js';
 import type {IsAny, RawCondition} from './types.js';
@@ -110,17 +110,11 @@ function fieldAt(plan: Plan, path: Path, key: string): ConditionField {
   if (at === undefined) throw new ExpressionError(`'${key}' is not an attribute of the model`);
   const transform = plan.adapter?.fieldTransform(path);
   const top = path.length === 1 ? (path[0] as string) : undefined;
-  const {createdAt, updatedAt} = plan.timestamps;
-  // A number timestamp holds milliseconds, but its field is not a Date path.
-  const millis =
-    top !== undefined &&
-    [createdAt, updatedAt].some((ts) => ts?.kind === 'number' && ts.name === top);
   const {toStored} = at;
   const {set} = plan;
   const stored = (value: unknown) => {
     // A copy: a transform may change its input, and `.readonly()` freezes it, but the value is the caller's.
     const v = transform ? transform(deepCopy(value)) : value;
-    if (millis && v instanceof Date) return storeDate(v, 'milliseconds');
     return toStored ? toStored(v) : v;
   };
   return {

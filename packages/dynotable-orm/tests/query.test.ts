@@ -210,6 +210,23 @@ describe('the request', () => {
     expect(inputs[0].ExclusiveStartKey).toStrictEqual({id: {S: 'x'}, at: {N: '2'}});
   });
 
+  // The iso default storage would give a string, which DynamoDB rejects for a number key.
+  it('marshals a Date on a number timestamp of a start key in milliseconds', async () => {
+    const {client, inputs} = stub();
+    const Stamped = model('S', z.object({id: z.string(), createdAt: z.number()}), {
+      hashKey: 'id',
+      rangeKey: 'createdAt',
+      timestamps: {createdAt: {}},
+      defaultDateStorage: 'iso',
+      client
+    });
+    await Stamped.query('id')
+      .eq('x')
+      .startAt({id: 'x', createdAt: new Date(1500)})
+      .exec();
+    expect(inputs[0].ExclusiveStartKey).toStrictEqual({id: {S: 'x'}, createdAt: {N: '1500'}});
+  });
+
   it('numbers in/between filters and projections as dynamoose', async () => {
     expect(
       await request((M) =>

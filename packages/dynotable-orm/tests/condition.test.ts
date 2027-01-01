@@ -359,6 +359,9 @@ describe('Condition', () => {
       ':v1': {N: '1767323045678'},
       ':v2': {S: '2026-01-02T03:04:05.678Z'}
     });
+    expect(() => render(new Condition().where('createdAt.x').eq(1), iso)).toThrow(
+      new ExpressionError("'createdAt.x' is not an attribute of the model")
+    );
   });
 
   it('compares lists and maps as marshalled values', () => {
