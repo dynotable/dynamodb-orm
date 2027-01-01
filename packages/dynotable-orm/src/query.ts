@@ -271,7 +271,10 @@ export class Retriever<
     return this as never;
   }
 
-  /** @internal The request without a page's `ExclusiveStartKey` or `Segment`. */
+  /**
+   * @internal The request without a later page's `ExclusiveStartKey` or a `Segment`. A copy: a start key in stored
+   * form and a raw filter's values are the caller's own objects, and a client can read its input late.
+   */
   request(p: Plan): QueryCommandInput & ScanCommandInput {
     const s = this.settings;
     const node = this.condition.toNode(p);
@@ -347,7 +350,7 @@ export class Retriever<
     if (s.count) input.Select = 'COUNT';
     if (s.descending) input.ScanIndexForward = false;
     if (s.parallel) input.TotalSegments = s.parallel;
-    return input;
+    return deepCopy(input) as typeof input;
   }
 
   /** `client` and `abortSignal` apply to every request of this call. An abort also ends an `all()` delay. */
@@ -406,8 +409,7 @@ export class Retriever<
     if (parallel !== undefined)
       throw new ExpressionError('pages() reads one position at a time: remove parallel()');
     const p = this.context.plan();
-    // A copy: a start key in stored form is the caller's own object.
-    const input = deepCopy(this.request(p)) as ReturnType<typeof this.request>;
+    const input = this.request(p);
     const client = this.context.client(options);
     const {abortSignal} = options;
     const {kind} = this;
