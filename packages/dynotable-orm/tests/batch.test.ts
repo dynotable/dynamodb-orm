@@ -2,7 +2,7 @@ import {inspect} from 'node:util';
 import type {AttributeValue, DynamoDBClient} from '@aws-sdk/client-dynamodb';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {z} from 'zod';
-import {model, UnprocessedError, ValidationError} from '../src/index.js';
+import {model, setDefaults, UnprocessedError, ValidationError} from '../src/index.js';
 
 type Stored = Record<string, AttributeValue>;
 type Input = {RequestItems: Record<string, any>};
@@ -38,6 +38,7 @@ const sizes = (inputs: Input[]) =>
   );
 
 afterEach(() => {
+  setDefaults({});
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -216,6 +217,26 @@ describe('unprocessed items', () => {
     ]);
     expect(errors[1]!.unprocessed[0]).toBe(q);
     expect(send).toHaveBeenCalledTimes(18);
+  });
+
+  it('name the table the requests used, when setDefaults() changes it during the call', async () => {
+    const {client} = stub((input) => {
+      setDefaults({prefix: 'new-'});
+      const [[table, request]] = Object.entries(input.RequestItems) as [[string, any]];
+      return Array.isArray(request)
+        ? {UnprocessedItems: {[table]: request}}
+        : {UnprocessedKeys: {[table]: request}};
+    });
+    const M = define(client, 0);
+    const calls = [
+      () => M.batchGet(['a']),
+      () => M.batchPut([{id: 'a'}]),
+      () => M.batchDelete(['a'])
+    ];
+    for (const call of calls) {
+      setDefaults({prefix: 'old-'});
+      await expect(call()).rejects.toThrow(/ on old-B: /);
+    }
   });
 
   it('of every request are in the error, in the order of the input', async () => {
