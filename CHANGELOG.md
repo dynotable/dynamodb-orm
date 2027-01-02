@@ -13,9 +13,9 @@ All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded 
   client that read the request late could send a later change to those objects.
 - The message of an `UnprocessedError` names the table the requests used. Before, a `setDefaults()` during the call
   could change the name.
-- `create()`, `update()`, `batchPut()` and `transaction.create()` use the table name and the client of the time of the
-  call, as every other call does. Before, a `setDefaults()` or a `setClient()` right after the call, while the item was
-  validated, could send the write to another table or client.
+- `create()`, `update()`, `batchPut()`, `transaction.create()` and `transaction()` use the table name and the client of
+  the time of the call, as every other call does. Before, a `setDefaults()` or a `setClient()` right after the call,
+  while the item was validated, could send the write to another table or client.
 - `exec()` with `all()` reads a later page of more than about 126,000 items. Before, it overflowed the stack.
 
 ## dynotable-orm-codemod 0.1.9

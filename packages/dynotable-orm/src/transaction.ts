@@ -97,13 +97,14 @@ async function run(
   items: ReadonlyArray<TransactWriteItem | Promise<TransactWriteItem>>,
   options: TransactionOptions = {}
 ): Promise<TransactWriteItemsCommandInput | void> {
+  // Before the await: a later `setClient` has no effect on this call.
+  const client = options.return === 'request' ? undefined : (options.client ?? getClient());
   // A false positive: `items` mixes values and promises, and the rule sees only the values.
   // oxlint-disable-next-line typescript/await-thenable
   const TransactItems = await Promise.all(items);
   check(TransactItems);
   const input: TransactWriteItemsCommandInput = {TransactItems};
-  if (options.return === 'request') return input;
-  const client = options.client ?? getClient();
+  if (!client) return input;
   try {
     await send(client, 'transactWriteItems', input, options.abortSignal);
   } catch (error) {
