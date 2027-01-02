@@ -210,6 +210,55 @@ describe('the request', () => {
     expect(inputs[0].ExclusiveStartKey).toStrictEqual({id: {S: 'x'}, at: {N: '2'}});
   });
 
+  // The iso default storage would give a string, which DynamoDB rejects for a number key.
+  it('marshals a Date on a number timestamp of a start key in milliseconds', async () => {
+    const {client, inputs} = stub();
+    const Stamped = model('S', z.object({id: z.string(), createdAt: z.number()}), {
+      hashKey: 'id',
+      rangeKey: 'createdAt',
+      timestamps: {createdAt: {}},
+      defaultDateStorage: 'iso',
+      client
+    });
+    await Stamped.query('id')
+      .eq('x')
+      .startAt({id: 'x', createdAt: new Date(1500)})
+      .exec();
+    expect(inputs[0].ExclusiveStartKey).toStrictEqual({id: {S: 'x'}, createdAt: {N: '1500'}});
+  });
+
+  // The client reads the request late, as an SDK middleware that waits for credentials can.
+  it('exec() sends the start key and the raw filter values as they were at the call', async () => {
+    const inputs: any[] = [];
+    const send = async (command: {input: any}) => {
+      await Promise.resolve();
+      inputs.push(structuredClone(command.input));
+      return {Items: []};
+    };
+    const start = {id: {S: 'x'}, sk: {N: '1'}};
+    const raw = {
+      ConditionExpression: '#n = :n',
+      ExpressionAttributeNames: {'#n': 'n'},
+      ExpressionAttributeValues: {':n': {N: '1'}}
+    };
+    const done = define({send} as unknown as DynamoDBClient)
+      .scan(raw)
+      .startAt(start)
+      .exec();
+    start.sk.N = '9';
+    raw.ExpressionAttributeValues[':n'].N = '9';
+    await done;
+    expect(inputs).toStrictEqual([
+      {
+        TableName: 'Q',
+        FilterExpression: '#n = :n',
+        ExpressionAttributeNames: {'#n': 'n'},
+        ExpressionAttributeValues: {':n': {N: '1'}},
+        ExclusiveStartKey: {id: {S: 'x'}, sk: {N: '1'}}
+      }
+    ]);
+  });
+
   it('numbers in/between filters and projections as dynamoose', async () => {
     expect(
       await request((M) =>

@@ -173,6 +173,20 @@ describe('keys', () => {
     });
   });
 
+  it('stores a Date on a number timestamp in milliseconds under rawKey', async () => {
+    const Stamped = model('S', z.object({id: z.string(), createdAt: z.number()}), {
+      hashKey: 'id',
+      rangeKey: 'createdAt',
+      timestamps: {createdAt: {}},
+      defaultDateStorage: 'seconds'
+    });
+    const key = {id: 'a', createdAt: new Date(1500)} as never;
+    expect((await Stamped.get(key, {return: 'request', rawKey: true})).Key).toStrictEqual({
+      id: {S: 'a'},
+      createdAt: {N: '1500'}
+    });
+  });
+
   it('runs the hook once on the whole key, as dynamoose does', async () => {
     // The hook reads both key attributes: run per attribute, it would see `id` alone and leave `sk` unprefixed.
     const Hooked = model('H', z.object({id: z.string(), sk: z.string()}), {
