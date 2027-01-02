@@ -419,6 +419,15 @@ describe('the result', () => {
     ]);
   });
 
+  // `push(...items)` overflows the stack at about 126,000 items.
+  it('merges a very large later page', async () => {
+    const Items = Array.from({length: 200_000}, () => ({id: {S: 'x'}}));
+    const {client} = stub((input) =>
+      input.ExclusiveStartKey ? {Items} : {LastEvaluatedKey: {id: {S: 'x'}, sk: {N: '1'}}}
+    );
+    expect(await define(client).scan().all().exec()).toHaveLength(200_000);
+  });
+
   it('waits the all() delay before each next page', async () => {
     vi.useFakeTimers();
     const {client, inputs} = stub((input) => ({
