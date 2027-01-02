@@ -1,6 +1,7 @@
 import type {
   AttributeValue,
   BatchGetItemCommandInput,
+  DynamoDBClient,
   WriteRequest
 } from '@aws-sdk/client-dynamodb';
 import {send, wait} from './client.js';
@@ -155,16 +156,25 @@ export async function batchGet(
   return Object.assign(items, {unprocessedKeys: left.map((e) => unmarshallItem(e.stored))});
 }
 
+/** Where a batch goes. Read at the call: a later `setDefaults` or `setClient` has no effect on it. */
+interface Target {
+  table: string;
+  client: DynamoDBClient;
+}
+const targetOf = (context: ModelContext, options: CallOptions): Target => ({
+  table: context.tableName(),
+  client: context.client(options)
+});
+
 /** Resolves to the entries left unprocessed, in the order of the input. */
 async function batchWrite<T>(
   call: 'batchPut' | 'batchDelete',
   context: ModelContext,
+  {table, client}: Target,
   given: readonly Entry<T>[],
   toRequest: (stored: StoredItem) => WriteRequest,
   options: BatchOptions
 ): Promise<Entry<T>[]> {
-  const table = context.tableName();
-  const client = context.client(options);
   const entries = withIds(context.keyNames, given);
   const unprocessed = await sendChunks(context, entries, WRITE_LIMIT, options, async (chunk) => {
     const {UnprocessedItems} = await send(
@@ -189,6 +199,7 @@ export async function batchPut<T>(
   toItem: (item: T) => StoredItem | Promise<StoredItem>,
   options: BatchOptions
 ): Promise<{unprocessedItems: T[]}> {
+  const target = targetOf(context, options);
   // Async, so an item that throws while the array is built rejects instead: an earlier item's pending
   // validation is still awaited by Promise.all, and its rejection is handled.
   const entries = await Promise.all(
@@ -197,6 +208,7 @@ export async function batchPut<T>(
   const left = await batchWrite(
     'batchPut',
     context,
+    target,
     entries,
     (Item) => ({PutRequest: {Item}}),
     options
@@ -215,6 +227,7 @@ export async function batchDelete(
   const left = await batchWrite(
     'batchDelete',
     context,
+    targetOf(context, options),
     entries,
     (Key) => ({DeleteRequest: {Key}}),
     options

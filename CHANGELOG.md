@@ -2,19 +2,21 @@
 
 All notable changes to `dynotable-orm` and `dynotable-orm-codemod` are recorded here.
 
-## Unreleased
-
-`dynotable-orm`:
+## dynotable-orm 0.4.2
 
 - A Date for a timestamp whose field is a number is stored in milliseconds in `startAt()` and in a `rawKey` key too.
   Before, it was stored by `defaultDateStorage`, so with `'seconds'` or `'iso'` the key was wrong.
 - A path below such a timestamp (`createdAt.x`) is not an attribute of the model, as below a Date timestamp. A condition
-  on it throws an `ExpressionError`. A `$SET` of it is dropped, and an update with nothing left throws (D8). Before,
-  the path was sent.
+  on it throws an `ExpressionError`. A `$SET` of `createdAt.x` is dropped, and an update with nothing left throws (D8).
+  Before, the path was sent. A `$SET` of `updatedAt.x` is ignored, as before.
 - `exec()` sends a start key in DynamoDB's own form and the values of a raw filter as they were at the call. Before, a
   client that read the request late could send a later change to those objects.
 - The message of an `UnprocessedError` names the table the requests used. Before, a `setDefaults()` during the call
   could change the name.
+- `create()`, `update()`, `batchPut()`, `transaction.create()` and `transaction()` use the table name and the client of
+  the time of the call, as every other call does. Before, a `setDefaults()` or a `setClient()` right after the call,
+  while the item was validated, could send the write to another table or client.
+- `exec()` with `all()` reads a later page of more than about 126,000 items. Before, it overflowed the stack.
 
 ## dynotable-orm-codemod 0.1.9
 
