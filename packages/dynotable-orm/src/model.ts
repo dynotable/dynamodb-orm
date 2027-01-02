@@ -316,8 +316,9 @@ export function model(
     item: Record<string, unknown>,
     opts: CreateOptions
   ): Promise<PutItemCommandInput> => ({
-    Item: await toStoredItem(p, item, {isNew: true, keepCreatedAt: opts.keepCreatedAt ?? false}),
+    // Before the await: a later `setDefaults` has no effect on this call.
     TableName: tableName(),
+    Item: await toStoredItem(p, item, {isNew: true, keepCreatedAt: opts.keepCreatedAt ?? false}),
     ...conditionOf(p, opts.condition, !opts.overwrite),
     ...onFailure(opts)
   });
@@ -404,9 +405,12 @@ export function model(
 
     async create(item: Record<string, unknown>, opts: CreateOptions = {}) {
       const p = plan();
-      const input = await putInput(p, item, opts);
-      if (opts.return === 'request') return input;
-      await send(clientOf(opts), 'putItem', input, opts.abortSignal).catch((e: unknown) => {
+      const building = putInput(p, item, opts);
+      if (opts.return === 'request') return building;
+      // Before the await: a later `setClient` has no effect on this call.
+      const client = clientOf(opts);
+      const input = await building;
+      await send(client, 'putItem', input, opts.abortSignal).catch((e: unknown) => {
         throw withItem(p, e);
       });
       return fromStoredItem(p, input.Item!);
@@ -418,9 +422,12 @@ export function model(
       opts: UpdateOptions = {}
     ) {
       const p = plan();
-      const input = await updateInput(p, keyOrItem, given, opts);
-      if (opts.return === 'request') return input;
-      const {Attributes} = await send(clientOf(opts), 'updateItem', input, opts.abortSignal).catch(
+      const building = updateInput(p, keyOrItem, given, opts);
+      if (opts.return === 'request') return building;
+      // Before the await, as in `create`.
+      const client = clientOf(opts);
+      const input = await building;
+      const {Attributes} = await send(client, 'updateItem', input, opts.abortSignal).catch(
         (e: unknown) => {
           throw withItem(p, e);
         }

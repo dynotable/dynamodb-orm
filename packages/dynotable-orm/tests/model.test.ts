@@ -647,3 +647,33 @@ describe('isConditionalCheckFailed', () => {
     ]).toStrictEqual([true, false, false]);
   });
 });
+
+it('a write that validates first still uses the table and the client of the time of the call', async () => {
+  const sent: string[] = [];
+  const clientNamed = (name: string) =>
+    ({
+      send: async ({input}: {input: {TableName?: string; RequestItems?: object}}) => {
+        sent.push(`${name} ${input.TableName ?? Object.keys(input.RequestItems!)[0]}`);
+        return {};
+      }
+    }) as unknown as DynamoDBClient;
+  const M = model('M', z.object({id: z.string(), n: z.number().optional()}), {hashKey: 'id'});
+  const during = async <T>(call: () => Promise<T>): Promise<T> => {
+    setDefaults({prefix: 'old-'});
+    setClient(clientNamed('old'));
+    const result = call();
+    setDefaults({prefix: 'new-'});
+    setClient(clientNamed('new'));
+    return result;
+  };
+  try {
+    await during(() => M.create({id: 'a'}));
+    await during(() => M.update('a', {n: 1}));
+    await during(() => M.batchPut([{id: 'a'}]));
+    const entry = await during(() => M.transaction.create({id: 'a'}));
+    expect(sent).toStrictEqual(['old old-M', 'old old-M', 'old old-M']);
+    expect(entry.Put!.TableName).toBe('old-M');
+  } finally {
+    setClient();
+  }
+});
